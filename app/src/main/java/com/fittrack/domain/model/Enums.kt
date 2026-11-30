@@ -168,3 +168,42 @@ enum class ReminderAction { SHOWN, DONE, SNOOZED, DISMISSED }
 
 @Serializable
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+@Serializable
+enum class MealType(val label: String) {
+    BREAKFAST("Breakfast"),
+    LUNCH("Lunch"),
+    SNACK("Snack"),
+    DINNER("Dinner"),
+    /** Uses the meal's custom name. */
+    OTHER("Other"),
+    ;
+
+    companion object {
+        /** A sensible default for "log a meal now". */
+        fun forHour(hour: Int): MealType = when (hour) {
+            in 4..10 -> BREAKFAST
+            in 11..15 -> LUNCH
+            in 19..23 -> DINNER
+            else -> SNACK
+        }
+    }
+}
+
+@Serializable
+enum class FoodCategory(val label: String) {
+    BREAD("Breads"),
+    GRAINS("Rice & grains"),
+    SOUTH_INDIAN("South Indian"),
+    LEGUMES("Dals & legumes"),
+    VEGETABLES("Vegetables"),
+    DAIRY("Paneer & dairy"),
+    EGGS("Eggs"),
+    MEAT_FISH("Meat & fish"),
+    SNACKS("Snacks"),
+    SWEETS("Sweets"),
+    FRUIT("Fruit"),
+    NUTS("Nuts & seeds"),
+    DRINKS("Drinks"),
+    OTHER("Other"),
+}

@@ -2,9 +2,16 @@ package com.fittrack.domain
 
 import com.fittrack.data.coach.CoachModels
 import com.fittrack.data.db.AppJson
+import com.fittrack.data.db.MealItemEntity
+import com.fittrack.data.db.MealLogEntity
 import com.fittrack.data.db.PlannedWorkoutEntity
 import com.fittrack.data.db.ProfileEntity
 import com.fittrack.data.seed.ExerciseSeed
+import com.fittrack.data.seed.FoodSeed
+import com.fittrack.domain.coach.MealProposal
+import com.fittrack.domain.coach.RawFoodItem
+import com.fittrack.domain.model.MealType
+import com.fittrack.domain.nutrition.MealWithItems
 import com.fittrack.domain.coach.ActivityProposal
 import com.fittrack.domain.coach.Checked
 import com.fittrack.domain.coach.CoachContext
@@ -62,7 +69,7 @@ class CoachSchemaTest {
             }
         }
         walk(CoachSchema.schema, "$")
-        assertEquals(1 + 6 + 1, objects) // root, six proposal kinds, workout exercise
+        assertEquals(1 + 7 + 2, objects) // root, seven proposal kinds, workout exercise, meal item
     }
 
     @Test fun everyProposalKindIsHandledByTheValidator() {
@@ -200,6 +207,51 @@ class ProposalValidatorTest {
         assertTrue(ok.notes.any { it.contains("active minutes") })
     }
 
+    @Test fun proteinTargetNeedsFoodLoggingAndASaneValue() {
+        val raw = RawProposal(kind = "set_targets", stepGoal = 0, activeMinutesGoal = 0, waterGoalMl = 0, proteinGoalG = 110)
+        val t = (ProposalValidator.check(raw, CoachFixtures.ctx()) as Checked.Ok).proposal as TargetsProposal
+        assertEquals(110, t.proteinGoalG)
+        assertTrue(ProposalValidator.check(raw, CoachFixtures.ctx().copy(nutritionEnabled = false)) is Checked.Rejected)
+        assertTrue(ProposalValidator.check(raw.copy(proteinGoalG = 900), CoachFixtures.ctx()) is Checked.Rejected)
+    }
+
+    @Test fun mealsUseTheFoodListAndTheAppsOwnNumbers() {
+        val ctx = CoachFixtures.ctx().copy(foods = FoodSeed.all.associateBy { it.id })
+        fun check(p: RawProposal, c: ValidationContext = ctx) = ProposalValidator.check(p, c)
+        val raw = RawProposal(
+            kind = "log_meal", date = today.toString(), time = "13:15", mealType = "LUNCH", mealName = "", note = "", why = "You told me",
+            items = listOf(
+                RawFoodItem("roti", 2.0, "roti"), RawFoodItem("dal", 1.0, "Katori"), RawFoodItem("pizza_hut_special", 1.0, "slice"),
+                RawFoodItem("rice", 1.0, "bucket"), RawFoodItem("curd", 0.0, "katori"), RawFoodItem("bhindi", 1.0, ""),
+            ),
+        )
+        val ok = check(raw) as Checked.Ok
+        val m = ok.proposal as MealProposal
+        assertEquals(MealType.LUNCH, m.type)
+        assertEquals(LocalTime.of(13, 15), m.time)
+        assertEquals(listOf("roti", "dal", "bhindi"), m.items.map { it.foodId })
+        assertEquals("katori", m.items[1].unit)                  // stored in the catalog's spelling
+        assertEquals("katori", m.items[2].unit)                  // blank unit = the food's first unit
+        assertEquals(208.0, m.items[0].kcal, 0.5)                // priced by the app, not the model
+        val left = ok.notes.first()
+        assertTrue(left, left.contains("pizza_hut_special") && left.contains("bucket") && left.contains("amount looked wrong"))
+
+        assertTrue(check(raw.copy(items = listOf(RawFoodItem("nope")))) is Checked.Rejected)
+        assertTrue(check(raw.copy(date = today.plusDays(1).toString())) is Checked.Rejected)
+        assertTrue(check(raw.copy(date = today.minusDays(9).toString())) is Checked.Rejected)
+        assertTrue(check(raw, ctx.copy(nutritionEnabled = false)) is Checked.Rejected)
+        // No time: the meal's usual time, but never later than now (14:00 in the fixture).
+        val dinner = (check(raw.copy(time = "", mealType = "DINNER")) as Checked.Ok).proposal as MealProposal
+        assertEquals(LocalTime.of(14, 0), dinner.time)
+        val breakfast = (check(raw.copy(time = "", mealType = "BREAKFAST")) as Checked.Ok).proposal as MealProposal
+        assertEquals(LocalTime.of(8, 30), breakfast.time)
+        // No type: read from the time.
+        val byClock = (check(raw.copy(mealType = "", time = "21:00", date = today.minusDays(1).toString())) as Checked.Ok).proposal as MealProposal
+        assertEquals(MealType.DINNER, byClock.type)
+        val other = (check(raw.copy(mealType = "OTHER", mealName = "Pre-workout")) as Checked.Ok).proposal as MealProposal
+        assertEquals("Pre-workout", other.title)
+    }
+
     @Test fun atMostThreeProposalsAreConsidered() {
         val many = List(5) { RawProposal(kind = "log_water", date = today.toString(), amountMl = 250) }
         assertEquals(3, ProposalValidator.checkAll(many, CoachFixtures.ctx()).size)
@@ -231,6 +283,32 @@ class CoachSafetyAndContextTest {
         assertFalse("name sent", ctx.profileAndCatalog.contains("Sam") || ctx.current.contains("Sam"))
         assertEquals(mapOf("P1" to "y", "P2" to "x"), ctx.plannedRefs) // ordered by date
         assertTrue(ctx.current.contains("P1 | Mon 30 Nov | Full Body A"))
+    }
+
+    @Test fun foodListAndMealsAreSentOnlyWhenFoodLoggingIsOn() {
+        val now = LocalDateTime.of(2026, 11, 30, 14, 0)
+        val lunch = MealLogEntity(id = "m", date = now.toLocalDate(), time = LocalTime.of(13, 0), type = MealType.LUNCH, quality = 3)
+        val items = listOf(
+            MealItemEntity(mealId = "m", foodId = "roti", name = "Roti / chapati", quantity = 2.0, unit = "roti", kcal = 208.0, proteinG = 6.8, carbsG = 42.4, fatG = 1.2),
+        )
+        fun snapshot(on: Boolean) = CoachSnapshot(
+            now = now, zone = ZoneId.of("Asia/Kolkata"), profile = CoachFixtures.profile.copy(proteinGoalG = 100), catalog = ExerciseSeed.all,
+            planned = emptyList(), sessions = emptyList(), history = emptyList(), activities = emptyList(), steps = emptyList(),
+            sessions28 = emptyList(), activities28 = emptyList(), checkIns = emptyList(), weights = emptyList(),
+            habits = emptyList(), habitLogs = emptyList(), waterTodayMl = 0,
+            nutritionEnabled = on, foods = FoodSeed.all, meals = listOf(MealWithItems(lunch, items)),
+        )
+        val on = CoachContextFormatter.build(snapshot(true))
+        assertTrue(on.profileAndCatalog.contains("Food targets: protein 100 g."))
+        assertTrue(on.profileAndCatalog.contains("\nroti | Roti / chapati | roti=40g, g | 104 kcal, 3.4 g protein per roti"))
+        assertTrue(on.profileAndCatalog.contains("\nmilk_toned | Milk, toned | glass=200ml, cup=150ml, ml |"))
+        assertTrue(on.current.contains("## Food, last 7 days"))
+        assertTrue(on.current.contains("Mon 30 Nov | 1 meal | ≈ 208 kcal, 7 g protein"))
+        assertTrue(on.current.contains("  - Lunch 13:00: 2 roti (felt: good)"))
+        val off = CoachContextFormatter.build(snapshot(false))
+        assertFalse(off.profileAndCatalog.contains("## Food list"))
+        assertTrue(off.profileAndCatalog.contains("Food logging is turned off"))
+        assertFalse(off.current.contains("## Food"))
     }
 
     @Test fun userMessageCarriesDataHistoryAndTask() {

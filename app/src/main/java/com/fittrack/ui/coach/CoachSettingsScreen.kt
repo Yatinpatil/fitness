@@ -207,7 +207,8 @@ fun CoachSettingsScreen(onBack: () -> Unit) {
                 Text("What the coach sees", style = MaterialTheme.typography.titleMedium)
                 Muted(
                     "With each message: your goals, schedule, equipment and restrictions; the exercises that fit them; this and next week's plan; " +
-                        "workouts and activity from the last two weeks (plus 4-week averages); check-ins from the last week; recent weight; habits and water today. " +
+                        "workouts and activity from the last two weeks (plus 4-week averages); check-ins from the last week; recent weight; habits and water today; " +
+                        "and, when food logging is on, the food list and your meals from the last week. " +
                         "Your name isn't sent. The app checks every suggestion against your restrictions and equipment, and nothing changes until you confirm it.",
                     style = MaterialTheme.typography.bodySmall,
                 )

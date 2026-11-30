@@ -4,6 +4,7 @@ import com.fittrack.data.db.ActivityLogEntity
 import com.fittrack.data.db.CheckInEntity
 import com.fittrack.data.db.DailyStepsEntity
 import com.fittrack.data.db.ExerciseEntity
+import com.fittrack.data.db.FoodItemEntity
 import com.fittrack.data.db.HabitEntity
 import com.fittrack.data.db.HabitLogEntity
 import com.fittrack.data.db.MetricEntryEntity
@@ -17,6 +18,8 @@ import com.fittrack.domain.model.PlannedStatus
 import com.fittrack.domain.model.SetType
 import com.fittrack.domain.model.UnitSystem
 import com.fittrack.domain.model.WorkoutKind
+import com.fittrack.domain.nutrition.MealWithItems
+import com.fittrack.domain.nutrition.NutritionMath
 import com.fittrack.domain.planner.ExerciseRules
 import com.fittrack.domain.readiness.ReadinessEngine
 import com.fittrack.domain.readiness.ReadinessLevel
@@ -58,6 +61,11 @@ data class CoachSnapshot(
     /** This week. */
     val habitLogs: List<HabitLogEntity>,
     val waterTodayMl: Int,
+    /** Food logging on? Without it the coach sees no food list or meals. */
+    val nutritionEnabled: Boolean = false,
+    val foods: List<FoodItemEntity> = emptyList(),
+    /** Last 7 days. */
+    val meals: List<MealWithItems> = emptyList(),
 )
 
 object CoachContextFormatter {
@@ -69,12 +77,14 @@ object CoachContextFormatter {
     fun build(s: CoachSnapshot): CoachContext {
         val refs = linkedMapOf<String, String>()
         s.planned.sortedWith(compareBy({ it.date }, { it.createdAt })).forEachIndexed { i, w -> refs["P${i + 1}"] = w.id }
-        return CoachContext(profileAndCatalog = profileAndCatalog(s.profile, s.catalog, s.now.toLocalDate()), current = current(s, refs), plannedRefs = refs)
+        val foods = if (s.nutritionEnabled) s.foods else null
+        return CoachContext(profileAndCatalog = profileAndCatalog(s.profile, s.catalog, s.now.toLocalDate(), foods), current = current(s, refs), plannedRefs = refs)
     }
 
     // ------------------------------------------------------------------------------------------ stable part
 
-    fun profileAndCatalog(p: ProfileEntity, catalog: List<ExerciseEntity>, today: LocalDate): String = buildString {
+    /** [foods] is null when food logging is off. */
+    fun profileAndCatalog(p: ProfileEntity, catalog: List<ExerciseEntity>, today: LocalDate, foods: List<FoodItemEntity>? = null): String = buildString {
         val u = p.unitSystem
         appendLine("## Person")
         append("Goal: ${p.primaryGoal.label}")
@@ -99,6 +109,15 @@ object CoachContextFormatter {
         appendLine("Restrictions: " + (restrictions.joinToString("; ").ifEmpty { "none given" }) + ".")
         appendLine("Daily targets: ${Units.grouped(p.stepGoal)} steps, ${p.activeMinutesGoal} active minutes" +
             (p.waterGoalMl?.let { ", water ${Units.grouped(it)} ml" } ?: ", no water target") + ".")
+        if (foods != null) {
+            val food = listOfNotNull(
+                p.proteinGoalG?.let { "protein $it g" }, p.calorieGoal?.let { "${Units.grouped(it)} kcal" },
+                p.fruitVegGoal?.let { "$it fruit & veg servings" },
+            )
+            appendLine("Food targets: " + (food.joinToString(", ").ifEmpty { "none set" }) + ".")
+        } else {
+            appendLine("Food logging is turned off in the app.")
+        }
         appendLine()
         appendLine("## Exercise catalog")
         appendLine("Only these exercises fit their equipment and restrictions. Use the ids exactly.")
@@ -107,7 +126,25 @@ object CoachContextFormatter {
             val dflt = if (e.repMax == 0) "${e.defaultSets} × ${e.durationSec ?: 30} s" else "${e.defaultSets} × ${e.repMin}–${e.repMax}"
             appendLine("${e.id} | ${e.name} | ${e.pattern.label.lowercase()} | $dflt, rest ${e.restSec} s | ${e.difficulty.label.lowercase()}")
         }
+        if (foods != null) {
+            appendLine()
+            appendLine("## Food list")
+            appendLine("Use these ids and units exactly in log_meal. Values are the app's estimates; the app prices meals itself.")
+            appendLine("id | name | units | estimate for one of the first unit")
+            foods.sortedWith(compareBy({ it.isCustom }, { it.category.ordinal }, { it.name })).forEach { f -> appendLine(foodRow(f)) }
+        }
     }.trim()
+
+    private fun foodRow(f: FoodItemEntity): String {
+        val base = NutritionMath.baseUnit(f)
+        val units = f.units.joinToString(", ") { u -> if (f.weightKnown) "${u.name}=${Units.num(u.grams, 0)}$base" else u.name } +
+            if (f.weightKnown) (if (f.units.isEmpty()) base else ", $base") else ""
+        val first = NutritionMath.defaultUnit(f)
+        val est = NutritionMath.draft(f, if (first == base) 100.0 else 1.0, first)?.let { d ->
+            "${Units.num(d.kcal, 0)} kcal, ${Units.num(d.proteinG)} g protein per ${if (first == base) "100 $base" else first}"
+        } ?: ""
+        return "${f.id} | ${f.name}${if (f.isCustom) " (their own)" else ""} | $units | $est"
+    }
 
     private fun equipment(p: ProfileEntity): String {
         if (p.equipment.isEmpty()) return "bodyweight only"
@@ -242,7 +279,32 @@ object CoachContextFormatter {
         val waterGoal = p.waterGoalMl
         if (waterGoal != null) appendLine("## Water today\n${Units.grouped(s.waterTodayMl)} of ${Units.grouped(waterGoal)} ml.")
         else if (s.waterTodayMl > 0) appendLine("## Water today\n${Units.grouped(s.waterTodayMl)} ml.")
+
+        if (s.nutritionEnabled) {
+            appendLine()
+            appendLine("## Food, last 7 days (app estimates)")
+            if (s.meals.isEmpty()) appendLine("Nothing logged.")
+            (6 downTo 0).map { today.minusDays(it.toLong()) }.forEach { d ->
+                val day = NutritionMath.day(d, s.meals)
+                if (day.meals == 0) return@forEach
+                val totals = if (day.itemCount > 0) "≈ ${Units.num(day.totals.kcal, 0)} kcal, ${Units.num(day.totals.proteinG, 0)} g protein, " +
+                    "${Units.num(day.totals.carbsG, 0)} g carbs, ${Units.num(day.totals.fatG, 0)} g fat" else "no foods counted"
+                val extras = listOfNotNull(day.fruitVegServings?.let { "$it fruit/veg servings" }, day.proteinServings?.let { "$it protein servings" })
+                appendLine("${d.format(dayFmt)} | ${day.meals} meal${if (day.meals == 1) "" else "s"} | $totals" +
+                    (if (extras.isNotEmpty()) " | ${extras.joinToString()}" else ""))
+                // Recent days in detail, so questions like "what did I eat yesterday" can be answered.
+                if (!d.isBefore(today.minusDays(1))) {
+                    s.meals.filter { it.meal.date == d }.sortedBy { it.meal.time }.forEach { m ->
+                        val what = m.items.joinToString(", ") { NutritionMath.itemLabel(it.name, it.quantity, it.unit) }.ifEmpty { "quick log" }
+                        val q = m.meal.quality?.let { " (felt: ${qualityWord(it)})" } ?: ""
+                        appendLine("  - ${m.title} ${m.meal.time}: $what$q" + (m.meal.notes.takeIf { it.isNotBlank() }?.let { ". Note: \"${it.trim().take(100)}\"" } ?: ""))
+                    }
+                }
+            }
+        }
     }.trim()
+
+    private fun qualityWord(q: Int) = when (q) { 1 -> "could be better"; 2 -> "okay"; else -> "good" }
 
     /** "3×10 @ 10 kg", "10/9/8 @ 12.5 kg", "2×30 s". */
     private fun sets(rows: List<SetHistoryRow>, u: UnitSystem): String {

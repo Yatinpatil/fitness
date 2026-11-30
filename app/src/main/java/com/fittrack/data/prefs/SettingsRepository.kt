@@ -61,7 +61,11 @@ data class AppSettings(
     /** Blank = Anthropic's API. Set to use your own proxy. */
     val coachBaseUrl: String = "",
 
+    /** Food logging (optional module). Off hides it everywhere; logged meals are kept. */
+    val nutritionEnabled: Boolean = true,
+
     val seedVersion: Int = 0,
+    val foodSeedVersion: Int = 0,
     val lastAutoPlannedWeek: String? = null,
     val dismissedInsightKey: String? = null,
 )

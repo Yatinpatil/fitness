@@ -79,6 +79,14 @@ class Converters {
     @TypeConverter fun stringToDoubleList(v: String): List<Double> =
         v.split(',').mapNotNull { it.trim().toDoubleOrNull() }
 
+    @TypeConverter fun foodUnitsToString(v: List<FoodUnit>): String = AppJson.encodeToString(v)
+    @TypeConverter fun stringToFoodUnits(v: String): List<FoodUnit> =
+        if (v.isBlank()) emptyList() else AppJson.decodeFromString(v)
+
+    @TypeConverter fun mealDraftsToString(v: List<MealItemDraft>): String = AppJson.encodeToString(v)
+    @TypeConverter fun stringToMealDrafts(v: String): List<MealItemDraft> =
+        if (v.isBlank()) emptyList() else AppJson.decodeFromString(v)
+
     private inline fun <T> splitEnum(v: String, parse: (String) -> T): Set<T> =
         v.split(',').filter { it.isNotBlank() }.mapNotNull { runCatching { parse(it.trim()) }.getOrNull() }.toSet()
 }

@@ -64,6 +64,10 @@ data class ProfileEntity(
     val stepGoal: Int = 8000,
     val activeMinutesGoal: Int = 30,
     val waterGoalMl: Int? = null,
+    /** Optional nutrition targets (schema 3). Null = no target; logging works without any of them. */
+    val calorieGoal: Int? = null,
+    val proteinGoalG: Int? = null,
+    val fruitVegGoal: Int? = null,
     /** Minutes of activity that make a day count as an "activity day". */
     val activityDayThresholdMin: Int = 20,
     val onboardingComplete: Boolean = false,

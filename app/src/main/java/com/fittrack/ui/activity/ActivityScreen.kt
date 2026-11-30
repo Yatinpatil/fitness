@@ -58,6 +58,8 @@ import com.fittrack.domain.Units
 import com.fittrack.domain.model.DataSource
 import com.fittrack.domain.model.ReminderAction
 import com.fittrack.domain.model.ReminderType
+import com.fittrack.domain.nutrition.DayNutrition
+import com.fittrack.domain.nutrition.NutritionMath
 import com.fittrack.domain.planner.MovementBreaks
 import com.fittrack.domain.readiness.ReadinessEngine
 import com.fittrack.domain.readiness.ReadinessLevel
@@ -96,6 +98,7 @@ data class ActivityState(
     val habitLogs: List<HabitLogEntity> = emptyList(),
     val events: List<ReminderEventEntity> = emptyList(),
     val checkIn: CheckInEntity? = null,
+    val food: DayNutrition? = null,
 )
 
 class ActivityViewModel(private val c: AppContainer) : ViewModel() {
@@ -108,11 +111,11 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
         combine(c.activity.steps(today, today), c.activity.activities(today.minusDays(13), today), c.workouts.completedInRange(today, today)) { st, a, w ->
             Triple(st, a, ActivityMath.activeMinutesByDate(w, a.filter { it.date == today })[today] ?: 0)
         },
-        c.activity.water(today),
+        combine(c.activity.water(today), c.nutrition.meals(today, today)) { w, m -> w to NutritionMath.day(today, m) },
         combine(c.activity.habits, c.activity.habitLogs(today, today)) { h, l -> h to l },
         combine(c.activity.reminderEventsSince(startOfDay), c.activity.checkIn(today)) { e, ci -> e to ci },
-    ) { (p, s), (st, acts, mins), water, (h, l), (ev, ci) ->
-        ActivityState(p, s, st, acts, mins, water, h.filter { today.dayOfWeek.value in it.days }, l, ev, ci)
+    ) { (p, s), (st, acts, mins), (water, food), (h, l), (ev, ci) ->
+        ActivityState(p, s, st, acts, mins, water, h.filter { today.dayOfWeek.value in it.days }, l, ev, ci, food)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ActivityState())
 
     fun setSteps(v: Int?) = viewModelScope.launch { c.activity.setManualSteps(today, v) }
@@ -134,7 +137,10 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
 }
 
 @Composable
-fun ActivityScreen(onCheckIn: () -> Unit, onHabits: () -> Unit, onReminders: () -> Unit, onDescribe: () -> Unit) {
+fun ActivityScreen(
+    onCheckIn: () -> Unit, onHabits: () -> Unit, onReminders: () -> Unit, onDescribe: () -> Unit,
+    onFood: () -> Unit, onLogMeal: () -> Unit,
+) {
     val vm = appViewModel { ActivityViewModel(it) }
     val s by vm.state.collectAsState()
     val snack = remember { SnackbarHostState() }
@@ -205,6 +211,7 @@ fun ActivityScreen(onCheckIn: () -> Unit, onHabits: () -> Unit, onReminders: () 
                     }
                 }
             }
+            if (s.settings.nutritionEnabled) item { FoodCard(s.food, p, onFood, onLogMeal) }
             item {
                 AppCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -256,6 +263,28 @@ fun ActivityScreen(onCheckIn: () -> Unit, onHabits: () -> Unit, onReminders: () 
         decimal = false, help = "Health Connect data, when available, is shown instead of manual entries.",
         onSave = { vm.setSteps(it.toInt()) }, onDismiss = { stepsOpen = false })
     if (waterOpen) ValueDialog("Add water", "Amount", suffix = "ml", decimal = false, onSave = { vm.addWater(it.toInt()) }, onDismiss = { waterOpen = false })
+}
+
+@Composable
+private fun FoodCard(day: DayNutrition?, p: ProfileEntity, onOpen: () -> Unit, onLog: () -> Unit) {
+    AppCard(onClick = onOpen) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Food", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = onLog) { Text("Log meal") }
+        }
+        when {
+            day == null || day.meals == 0 -> Muted("Nothing logged today. Log foods for an estimate, or just how a meal went.",
+                style = MaterialTheme.typography.bodySmall)
+            day.itemCount == 0 -> Muted("${day.meals} quick log${if (day.meals == 1) "" else "s"} today", style = MaterialTheme.typography.bodySmall)
+            else -> {
+                Muted("${day.meals} meal${if (day.meals == 1) "" else "s"} · ≈ ${day.totals.short()}", style = MaterialTheme.typography.bodySmall)
+                p.proteinGoalG?.let { goal ->
+                    Spacer(Modifier.height(6.dp))
+                    ProgressLine("Protein", (day.totals.proteinG / goal).toFloat(), "${Units.num(day.totals.proteinG, 0)} / $goal g")
+                }
+            }
+        }
+    }
 }
 
 @Composable

@@ -32,7 +32,14 @@ import com.fittrack.data.db.WeeklyReviewEntity
 import com.fittrack.data.db.WorkoutSessionEntity
 import com.fittrack.data.prefs.AppSettings
 import com.fittrack.data.prefs.SettingsRepository
+import com.fittrack.data.db.FoodItemEntity
+import com.fittrack.data.db.MealItemEntity
+import com.fittrack.data.db.MealLogEntity
+import com.fittrack.data.db.MealTemplateEntity
 import com.fittrack.data.repo.CatalogRepository
+import com.fittrack.data.repo.NutritionRepository
+import com.fittrack.domain.Units
+import com.fittrack.domain.nutrition.NutritionMath
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -72,6 +79,12 @@ data class BackupFile(
     val coachMessages: List<CoachMessageEntity> = emptyList(),
     val coachActions: List<CoachActionEntity> = emptyList(),
     val coachUsage: List<CoachUsageEntity> = emptyList(),
+    // Added in schema 3 (nutrition).
+    val customFoods: List<FoodItemEntity> = emptyList(),
+    val favoriteFoodIds: List<String> = emptyList(),
+    val meals: List<MealLogEntity> = emptyList(),
+    val mealItems: List<MealItemEntity> = emptyList(),
+    val mealTemplates: List<MealTemplateEntity> = emptyList(),
 ) {
     companion object { const val FORMAT = "fittrack-backup" }
 }
@@ -81,9 +94,11 @@ class BackupRepository(
     private val db: AppDatabase,
     private val settings: SettingsRepository,
     private val catalog: CatalogRepository,
+    private val nutrition: NutritionRepository,
 ) {
     private val dao = db.backupDao()
     private val coach = db.coachDao()
+    private val food = db.nutritionDao()
 
     suspend fun snapshot(): BackupFile = BackupFile(
         schemaVersion = AppDatabase.SCHEMA_VERSION, exportedAt = Instant.now(), settings = settings.get(),
@@ -96,6 +111,8 @@ class BackupRepository(
         weeklyReviews = dao.weeklyReviews(),
         coachConversations = coach.allConversations(), coachMessages = coach.allMessages(),
         coachActions = coach.allActions(), coachUsage = coach.allUsage(),
+        customFoods = food.customFoods(), favoriteFoodIds = food.favoriteFoodIds(),
+        meals = food.allMeals(), mealItems = food.allItems(), mealTemplates = food.allTemplates(),
     )
 
     suspend fun exportJson(uri: Uri) = withContext(Dispatchers.IO) {
@@ -116,6 +133,7 @@ class BackupRepository(
         }
         db.clearAllTables()
         catalog.ensureSeeded(force = true)
+        nutrition.ensureSeeded(force = true)
         db.withTransaction {
             dao.insertProfiles(b.profiles)
             dao.insertExercises(b.customExercises)
@@ -140,9 +158,17 @@ class BackupRepository(
             coach.insertMessages(b.coachMessages.filter { m -> b.coachConversations.any { it.id == m.conversationId } })
             coach.insertActions(b.coachActions)
             coach.insertUsages(b.coachUsage)
+            food.insertFoods(b.customFoods.map { it.copy(isCustom = true) })
+            if (b.favoriteFoodIds.isNotEmpty()) food.markFavorites(b.favoriteFoodIds)
+            food.insertMeals(b.meals)
+            val mealIds = b.meals.map { it.id }.toSet()
+            food.insertMealItems(b.mealItems.filter { it.mealId in mealIds })
+            food.insertTemplates(b.mealTemplates)
         }
-        settings.replace(b.settings)
-        "Restored ${b.sessions.size} workouts, ${b.activities.size} activities and ${b.metrics.size} measurements."
+        // Keep this app's seed versions: the catalogs were just re-seeded above, whatever the backup says.
+        val seeded = settings.get()
+        settings.replace(b.settings.copy(seedVersion = seeded.seedVersion, foodSeedVersion = seeded.foodSeedVersion))
+        "Restored ${b.sessions.size} workouts, ${b.activities.size} activities, ${b.meals.size} meals and ${b.metrics.size} measurements."
     }
 
     /** Spreadsheet-friendly export: one CSV per table inside a zip. */
@@ -177,6 +203,17 @@ class BackupRepository(
                 file("water.csv", listOf("date", "time", "ml"), b.water.map { listOf(it.date, it.at, it.amountMl) })
                 val habitNames = b.habits.associate { it.id to it.name }
                 file("habits.csv", listOf("date", "habit", "count"), b.habitLogs.map { listOf(it.date, habitNames[it.habitId], it.count) })
+                val mealsById = b.meals.associateBy { it.id }
+                file("meals.csv", listOf("date", "time", "meal", "quality", "protein_servings", "fruit_veg_servings", "source", "notes"),
+                    b.meals.sortedWith(compareBy({ it.date }, { it.time })).map {
+                        listOf(it.date, it.time, NutritionMath.mealTitle(it), it.quality, it.proteinServings, it.fruitVegServings, it.source, it.notes)
+                    })
+                file("meal_items.csv", listOf("date", "time", "meal", "food", "quantity", "unit", "grams", "kcal", "protein_g", "carbs_g", "fat_g", "fiber_g"),
+                    b.mealItems.mapNotNull { i ->
+                        val m = mealsById[i.mealId] ?: return@mapNotNull null
+                        listOf(m.date, m.time, NutritionMath.mealTitle(m), i.name, i.quantity, i.unit, i.grams?.let { Units.num(it) },
+                            Units.num(i.kcal, 0), Units.num(i.proteinG), Units.num(i.carbsG), Units.num(i.fatG), i.fiberG?.let { Units.num(it) })
+                    }.sortedWith(compareBy({ it[0].toString() }, { it[1].toString() })))
             }
         } ?: error("Could not open the file for writing")
     }
@@ -185,6 +222,7 @@ class BackupRepository(
         db.clearAllTables()
         settings.replace(AppSettings())
         catalog.ensureSeeded(force = true)
+        nutrition.ensureSeeded(force = true)
     }
 
     private fun csv(v: Any?): String {

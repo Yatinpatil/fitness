@@ -1,5 +1,6 @@
 package com.fittrack.ui.home
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.AlertDialog
@@ -69,6 +71,8 @@ import com.fittrack.domain.model.DataSource
 import com.fittrack.domain.model.MetricType
 import com.fittrack.domain.model.PlannedStatus
 import com.fittrack.domain.model.WorkoutKind
+import com.fittrack.domain.nutrition.DayNutrition
+import com.fittrack.domain.nutrition.NutritionMath
 import com.fittrack.domain.readiness.Readiness
 import com.fittrack.domain.readiness.ReadinessEngine
 import com.fittrack.domain.readiness.ReadinessLevel
@@ -115,6 +119,7 @@ data class HomeState(
     val steps: DailyStepsEntity? = null,
     val activeMinutes: Int = 0,
     val waterMl: Int = 0,
+    val food: DayNutrition? = null,
     val habits: List<HabitEntity> = emptyList(),
     val habitLogs: List<HabitLogEntity> = emptyList(),
     val insight: Insight? = null,
@@ -129,14 +134,17 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         c.plans.observeRange(today.minusDays(3), today), c.plans.observeExercisesInRange(today, today), c.workouts.activeSession,
     ) { planned, ex, active -> Triple(planned, ex, active) }
 
+    private data class DayBits(val steps: DailyStepsEntity?, val activeMin: Int, val water: Int, val food: DayNutrition)
+
     private val activityFlow = combine(
         c.activity.steps(today, today), c.workouts.completedInRange(today, today), c.activity.activities(today, today),
-        c.activity.water(today),
-    ) { steps, sessions, acts, water ->
-        Triple(
+        c.activity.water(today), c.nutrition.meals(today, today),
+    ) { steps, sessions, acts, water, meals ->
+        DayBits(
             ActivityMath.resolvedSteps(steps)[today],
             ActivityMath.activeMinutesByDate(sessions, acts)[today] ?: 0,
             water.sumOf { it.amountMl },
+            NutritionMath.day(today, meals),
         )
     }
 
@@ -145,7 +153,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     val state: StateFlow<HomeState> = combine(
         c.profiles.profile, c.settings.settings, planFlow, activityFlow,
         combine(habitFlow, c.workouts.allHistory, c.catalog.exercises) { a, b, e -> Triple(a, b, e) },
-    ) { p, s, (planned, ex, active), (steps, activeMin, water), (habitTriple, history, exercises) ->
+    ) { p, s, (planned, ex, active), (steps, activeMin, water, food), (habitTriple, history, exercises) ->
         val (habits, logs, ci) = habitTriple
         val exMap = exercises.associateBy { it.id }
         val todays = planned.filter { it.date == today }
@@ -154,7 +162,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             today = todays, todayExercises = ex,
             missed = planned.filter { it.date.isBefore(today) && it.status == PlannedStatus.PLANNED && it.sessionId == null },
             active = active, checkIn = ci, readiness = ReadinessEngine.evaluate(ci),
-            steps = steps, activeMinutes = activeMin, waterMl = water,
+            steps = steps, activeMinutes = activeMin, waterMl = water, food = food,
             habits = habits.filter { today.dayOfWeek.value in it.days }, habitLogs = logs,
             insight = insight(p, history, exMap, steps, todays, s.dismissedInsightKey),
             exercises = exMap,
@@ -233,6 +241,8 @@ fun HomeScreen(
     onCheckIn: () -> Unit,
     onHabits: () -> Unit,
     onCoach: (prompt: String?, task: CoachTask) -> Unit,
+    onLogMeal: () -> Unit,
+    onFood: () -> Unit,
 ) {
     val vm = appViewModel { HomeViewModel(it) }
     val s by vm.state.collectAsState()
@@ -344,6 +354,14 @@ fun HomeScreen(
                         Spacer(Modifier.height(10.dp))
                         ProgressLine("Water", s.waterMl / goal.toFloat(), "${Units.grouped(s.waterMl)} / ${Units.grouped(goal)} ml")
                     }
+                    val food = s.food
+                    if (s.settings.nutritionEnabled && food != null) {
+                        p.proteinGoalG?.let { goal ->
+                            Spacer(Modifier.height(10.dp))
+                            ProgressLine("Protein", (food.totals.proteinG / goal).toFloat(), "${Units.num(food.totals.proteinG, 0)} / $goal g",
+                                modifier = Modifier.clickable(onClick = onFood))
+                        }
+                    }
                 }
             }
             // Quick add
@@ -352,6 +370,7 @@ fun HomeScreen(
                     QuickAction(Icons.AutoMirrored.Filled.DirectionsWalk, "Activity") { activityFree = true }
                     QuickAction(Icons.Filled.MonitorWeight, "Weight") { weightOpen = true }
                     QuickAction(Icons.Filled.WaterDrop, "+250 ml") { vm.addWater(250) }
+                    if (s.settings.nutritionEnabled) QuickAction(Icons.Filled.Restaurant, "Meal") { onLogMeal() }
                     QuickAction(Icons.Filled.Bedtime, "Check-in") { onCheckIn() }
                     QuickAction(Icons.Filled.AutoAwesome, "Coach") { onCoach(null, CoachTask.ANSWER) }
                 }

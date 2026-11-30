@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MonitorWeight
+import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -32,6 +33,7 @@ import com.fittrack.data.db.ExerciseEntity
 import com.fittrack.domain.Units
 import com.fittrack.domain.coach.ActivityProposal
 import com.fittrack.domain.coach.Checked
+import com.fittrack.domain.coach.MealProposal
 import com.fittrack.domain.coach.MoveProposal
 import com.fittrack.domain.coach.Proposal
 import com.fittrack.domain.coach.ProposalStatus
@@ -40,7 +42,10 @@ import com.fittrack.domain.coach.TargetsProposal
 import com.fittrack.domain.coach.WaterProposal
 import com.fittrack.domain.coach.WeightProposal
 import com.fittrack.domain.coach.WorkoutProposal
+import com.fittrack.domain.model.MealType
 import com.fittrack.domain.model.UnitSystem
+import com.fittrack.domain.nutrition.NutritionMath
+import kotlin.math.roundToInt
 import com.fittrack.ui.components.AppCard
 import com.fittrack.ui.components.Muted
 import com.fittrack.ui.profile.formatTime
@@ -88,6 +93,14 @@ fun ProposalCard(
                     )
                 }
             }
+            if (p is MealProposal) {
+                Spacer(Modifier.height(6.dp))
+                p.items.forEach { item ->
+                    Text("${item.name} · ${NutritionMath.quantityLabel(item.quantity, item.unit)} · ${item.kcal.roundToInt()} kcal",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                Muted("App estimate; you can adjust amounts after logging.", style = MaterialTheme.typography.labelSmall)
+            }
             if (p.why.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
                 Muted(p.why, style = MaterialTheme.typography.bodySmall)
@@ -117,6 +130,7 @@ fun ProposalCard(
                         is WaterProposal, is WeightProposal -> Button(onClick = { onApply(false) }) { Text("Log it") }
                         is MoveProposal -> Button(onClick = { onApply(false) }) { Text("Move it") }
                         is TargetsProposal -> Button(onClick = { onApply(false) }) { Text("Update targets") }
+                        is MealProposal -> Button(onClick = { onApply(false) }) { Text("Log meal") }
                     }
                     TextButton(onClick = onDismiss) { Text("Not now") }
                 }
@@ -135,6 +149,7 @@ fun SettledProposal(raw: RawProposal?, status: ProposalStatus, unit: UnitSystem)
         "log_weight" -> "Log weight ${raw.weight ?: 0.0} ${raw.unit ?: Units.weightUnit(unit)}"
         "move_workout" -> "Move session to " + (raw.newDate?.let { runCatching { dateLabel(LocalDate.parse(it)) }.getOrDefault(it) } ?: "another day")
         "set_targets" -> "Update daily targets"
+        "log_meal" -> "Log " + (raw.mealType?.let { t -> runCatching { MealType.valueOf(t).label.lowercase() }.getOrNull() } ?: "meal")
         else -> "Suggestion"
     }
     AppCard {
@@ -160,6 +175,7 @@ private fun icon(p: Proposal): ImageVector = when (p) {
     is WeightProposal -> Icons.Filled.MonitorWeight
     is MoveProposal -> Icons.Filled.Event
     is TargetsProposal -> Icons.Filled.Flag
+    is MealProposal -> Icons.Filled.Restaurant
 }
 
 private fun title(p: Proposal, unit: UnitSystem): String = when (p) {
@@ -169,6 +185,7 @@ private fun title(p: Proposal, unit: UnitSystem): String = when (p) {
     is WeightProposal -> "Log weight ${Units.formatWeight(p.kg, unit)}"
     is MoveProposal -> "Move ${p.title}"
     is TargetsProposal -> "Update daily targets"
+    is MealProposal -> "Log ${p.title.lowercase()} · ${p.items.size} item${if (p.items.size == 1) "" else "s"}"
 }
 
 private fun subtitle(p: Proposal, unit: UnitSystem): String? = when (p) {
@@ -185,5 +202,8 @@ private fun subtitle(p: Proposal, unit: UnitSystem): String? = when (p) {
         p.stepGoal?.let { "${Units.grouped(it)} steps" },
         p.activeMinutesGoal?.let { "$it active min" },
         p.waterGoalMl?.let { "${Units.grouped(it)} ml water" },
+        p.proteinGoalG?.let { "$it g protein" },
     ).joinToString(" · ")
+    is MealProposal -> "${dateLabel(p.date)} at ${formatTime(p.time)} · ≈ ${NutritionMath.totalOfDrafts(p.items).short()}" +
+        (p.note.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
 }

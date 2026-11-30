@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Button
@@ -90,7 +91,10 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
 // ---------------------------------------------------------------------------------------------- profile hub
 
 @Composable
-fun ProfileScreen(onEdit: () -> Unit, onReminders: () -> Unit, onHealth: () -> Unit, onCoach: () -> Unit, onData: () -> Unit, onSafety: () -> Unit) {
+fun ProfileScreen(
+    onEdit: () -> Unit, onReminders: () -> Unit, onHealth: () -> Unit, onCoach: () -> Unit, onNutrition: () -> Unit,
+    onData: () -> Unit, onSafety: () -> Unit,
+) {
     val vm = appViewModel { SettingsViewModel(it) }
     val (p, s) = vm.state.collectAsState().value
     AppScaffold("Profile") { pad ->
@@ -106,6 +110,8 @@ fun ProfileScreen(onEdit: () -> Unit, onReminders: () -> Unit, onHealth: () -> U
                 NavRow(Icons.Filled.Notifications, "Reminders", "Workout, movement, water, check-in, review", onReminders)
                 HorizontalDivider()
                 NavRow(Icons.Filled.Favorite, "Health Connect", if (s.healthConnectEnabled) "Connected" else "Optional: steps, activities, weight", onHealth)
+                HorizontalDivider()
+                NavRow(Icons.Filled.Restaurant, "Food", if (s.nutritionEnabled) "Targets, saved meals, your own foods" else "Off", onNutrition)
                 HorizontalDivider()
                 NavRow(Icons.Filled.AutoAwesome, "AI coach", if (s.coachEnabled) "API key, model, spending limits" else "Off", onCoach)
                 HorizontalDivider()

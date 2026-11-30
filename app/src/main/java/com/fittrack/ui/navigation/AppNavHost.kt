@@ -27,7 +27,12 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.fittrack.domain.coach.CoachTask
+import com.fittrack.domain.model.MealType
 import com.fittrack.ui.activity.ActivityScreen
+import com.fittrack.ui.nutrition.MealEditorScreen
+import com.fittrack.ui.nutrition.NutritionScreen
+import com.fittrack.ui.nutrition.NutritionSettingsScreen
+import java.time.LocalDate
 import com.fittrack.ui.coach.CoachHistoryScreen
 import com.fittrack.ui.coach.CoachScreen
 import com.fittrack.ui.coach.CoachSettingsScreen
@@ -113,6 +118,8 @@ fun AppNavHost(startDestination: String, routeRequests: MutableStateFlow<String?
                     onCheckIn = { nav.navigate(Routes.CHECKIN) },
                     onHabits = { nav.navigate(Routes.HABITS) },
                     onCoach = { prompt, task -> nav.navigate(Routes.coach(prompt = prompt, task = task)) },
+                    onLogMeal = { nav.navigate(Routes.meal()) },
+                    onFood = { nav.navigate(Routes.nutrition()) },
                 )
             }
             composable(Routes.TRAIN) {
@@ -130,6 +137,8 @@ fun AppNavHost(startDestination: String, routeRequests: MutableStateFlow<String?
                     onHabits = { nav.navigate(Routes.HABITS) },
                     onReminders = { nav.navigate(Routes.REMINDERS) },
                     onDescribe = { nav.navigate(Routes.coach(task = CoachTask.PARSE_LOG)) },
+                    onFood = { nav.navigate(Routes.nutrition()) },
+                    onLogMeal = { nav.navigate(Routes.meal()) },
                 )
             }
             composable(Routes.PROGRESS) {
@@ -145,6 +154,7 @@ fun AppNavHost(startDestination: String, routeRequests: MutableStateFlow<String?
                     onReminders = { nav.navigate(Routes.REMINDERS) },
                     onHealth = { nav.navigate(Routes.HEALTH) },
                     onCoach = { nav.navigate(Routes.COACH_SETTINGS) },
+                    onNutrition = { nav.navigate(Routes.NUTRITION_SETTINGS) },
                     onData = { nav.navigate(Routes.DATA) },
                     onSafety = { nav.navigate(Routes.SAFETY) },
                 )
@@ -240,8 +250,36 @@ fun AppNavHost(startDestination: String, routeRequests: MutableStateFlow<String?
                     onHistory = { nav.navigate(Routes.COACH_HISTORY) },
                     onOpenPlanned = { nav.navigate(Routes.planned(it)) },
                     onOpenSession = { nav.navigate(Routes.session(it)) { launchSingleTop = true } },
+                    onOpenMeal = { nav.navigate(Routes.meal(it)) },
                 )
             }
+            composable(
+                Routes.NUTRITION,
+                arguments = listOf(navArgument("date") { type = NavType.StringType; defaultValue = "" }),
+            ) { e ->
+                NutritionScreen(
+                    initialDate = e.arguments?.getString("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+                    onBack = { nav.popBackStack() },
+                    onMeal = { id, date, type -> nav.navigate(Routes.meal(id, date, type)) },
+                    onSettings = { nav.navigate(Routes.NUTRITION_SETTINGS) },
+                    onDescribe = { prompt -> nav.navigate(Routes.coach(prompt = prompt, task = CoachTask.PARSE_LOG)) },
+                )
+            }
+            composable(
+                Routes.MEAL,
+                arguments = listOf(
+                    navArgument("date") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("type") { type = NavType.StringType; defaultValue = "" },
+                ),
+            ) { e ->
+                MealEditorScreen(
+                    id = e.arguments?.getString("id") ?: "new",
+                    date = e.arguments?.getString("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+                    type = e.arguments?.getString("type")?.let { runCatching { MealType.valueOf(it) }.getOrNull() },
+                    onBack = { nav.popBackStack() },
+                )
+            }
+            composable(Routes.NUTRITION_SETTINGS) { NutritionSettingsScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.COACH_SETTINGS) { CoachSettingsScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.COACH_HISTORY) {
                 // Opening a chat replaces the coach screen underneath, so Back returns to where the coach was opened from.

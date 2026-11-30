@@ -1,9 +1,13 @@
 package com.fittrack.domain.coach
 
 import com.fittrack.data.db.ExerciseEntity
+import com.fittrack.data.db.FoodItemEntity
+import com.fittrack.data.db.MealItemDraft
 import com.fittrack.data.db.PlannedWorkoutEntity
 import com.fittrack.data.db.ProfileEntity
 import com.fittrack.domain.model.ActivityType
+import com.fittrack.domain.model.MealType
+import com.fittrack.domain.nutrition.NutritionMath
 import com.fittrack.domain.model.PlannedStatus
 import com.fittrack.domain.model.WorkoutKind
 import com.fittrack.domain.planner.DurationEstimator
@@ -56,7 +60,22 @@ data class TargetsProposal(
     val activeMinutesGoal: Int?,
     val waterGoalMl: Int?,
     override val why: String,
+    val proteinGoalG: Int? = null,
 ) : Proposal
+
+data class MealProposal(
+    val date: LocalDate,
+    val time: LocalTime,
+    val type: MealType,
+    /** Custom name for [MealType.OTHER]. */
+    val name: String?,
+    /** Priced from the app's food catalog, never from the model. */
+    val items: List<MealItemDraft>,
+    val note: String,
+    override val why: String,
+) : Proposal {
+    val title: String get() = if (type == MealType.OTHER) name ?: type.label else type.label
+}
 
 sealed interface Checked {
     /** [notes] tell the person what the app changed or wants them to double-check. */
@@ -73,6 +92,8 @@ data class ValidationContext(
     val plannedRefs: Map<String, String>,
     /** Current state of the referenced planned workouts, by id. */
     val planned: Map<String, PlannedWorkoutEntity>,
+    val foods: Map<String, FoodItemEntity> = emptyMap(),
+    val nutritionEnabled: Boolean = true,
 )
 
 /**
@@ -93,6 +114,7 @@ object ProposalValidator {
         "log_weight" -> weight(p, ctx)
         "move_workout" -> move(p, ctx)
         "set_targets" -> targets(p, ctx)
+        "log_meal" -> meal(p, ctx)
         else -> Checked.Rejected(p.kind, "The coach suggested something the app can't do (${p.kind}).")
     }
 
@@ -245,7 +267,48 @@ object ProposalValidator {
         val steps = pick(p.stepGoal, 1000..50000, ctx.profile.stepGoal, "steps")
         val active = pick(p.activeMinutesGoal, 5..300, ctx.profile.activeMinutesGoal, "active minutes")
         val water = pick(p.waterGoalMl, 500..6000, ctx.profile.waterGoalMl, "water")
-        if (steps == null && active == null && water == null) return Checked.Rejected(kindName, "No change to your targets.")
-        return Checked.Ok(TargetsProposal(steps, active, water, why(p)), notes)
+        val protein = if (ctx.nutritionEnabled) pick(p.proteinGoalG, 20..300, ctx.profile.proteinGoalG, "protein") else null
+        if (steps == null && active == null && water == null && protein == null) return Checked.Rejected(kindName, "No change to your targets.")
+        return Checked.Ok(TargetsProposal(steps, active, water, why(p), protein), notes)
+    }
+
+    // ------------------------------------------------------------------------------------------ meals
+
+    private const val MAX_MEAL_ITEMS = 15
+
+    private fun meal(p: RawProposal, ctx: ValidationContext): Checked {
+        val kindName = "log_meal"
+        if (!ctx.nutritionEnabled) return Checked.Rejected(kindName, "Food logging is turned off in Food settings.")
+        val d = date(p.date) ?: ctx.today
+        if (d.isAfter(ctx.today)) return Checked.Rejected(kindName, "The meal was dated in the future.")
+        if (d.isBefore(ctx.today.minusDays(7))) return Checked.Rejected(kindName, "Meals can be logged for the past week only.")
+        val given = time(p.time)
+        val type = runCatching { MealType.valueOf(p.mealType.orEmpty()) }.getOrNull() ?: MealType.forHour((given ?: ctx.now).hour)
+        val notes = mutableListOf<String>()
+        val t = given ?: NutritionMath.typicalTime(type).let { if (d == ctx.today && it.isAfter(ctx.now)) ctx.now.withSecond(0).withNano(0) else it }
+        if (given != null && d == ctx.today && given.isAfter(ctx.now.plusMinutes(5))) notes += "The time looks later than now; check it before saving."
+
+        val removed = mutableListOf<String>()
+        val items = mutableListOf<MealItemDraft>()
+        for (r in p.items.orEmpty()) {
+            if (items.size >= MAX_MEAL_ITEMS) break
+            val id = r.foodId.trim()
+            val f = ctx.foods[id] ?: ctx.foods.values.firstOrNull { it.id.equals(id, ignoreCase = true) }
+            if (f == null) { removed += "\"$id\" isn't in the food list"; continue }
+            val unit = r.unit.trim().ifEmpty { NutritionMath.defaultUnit(f) }
+            val units = NutritionMath.unitsFor(f)
+            if (units.none { it.equals(unit, ignoreCase = true) }) { removed += "${f.name}: \"$unit\" isn't a unit the app knows for it"; continue }
+            val weighed = unit.equals("g", ignoreCase = true) || unit.equals("ml", ignoreCase = true)
+            val max = if (weighed) 2000.0 else 20.0
+            if (r.quantity <= 0.0 || r.quantity > max) { removed += "${f.name}: the amount looked wrong"; continue }
+            NutritionMath.draft(f, r.quantity, unit)?.let { items += it }
+        }
+        if (removed.isNotEmpty()) notes.add(0, "Left out by the app: " + removed.joinToString("; ") + ".")
+        if (items.isEmpty()) {
+            return Checked.Rejected(kindName, "None of the foods matched the app's food list" +
+                (if (removed.isNotEmpty()) " (${removed.joinToString("; ")})." else ". Try adding them yourself in Food."))
+        }
+        val name = p.mealName?.trim()?.take(40)?.takeIf { it.isNotEmpty() && type == MealType.OTHER }
+        return Checked.Ok(MealProposal(d, t, type, name, items, p.note?.trim()?.take(200).orEmpty(), why(p)), notes)
     }
 }

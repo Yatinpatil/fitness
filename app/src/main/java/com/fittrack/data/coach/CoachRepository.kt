@@ -12,6 +12,7 @@ import com.fittrack.data.prefs.CoachKeyStore
 import com.fittrack.data.prefs.SettingsRepository
 import com.fittrack.data.repo.ActivityRepository
 import com.fittrack.data.repo.CatalogRepository
+import com.fittrack.data.repo.NutritionRepository
 import com.fittrack.data.repo.PlanRepository
 import com.fittrack.data.repo.ProfileRepository
 import com.fittrack.data.repo.WorkoutRepository
@@ -27,6 +28,7 @@ import com.fittrack.domain.coach.CoachSnapshot
 import com.fittrack.domain.coach.CoachTask
 import com.fittrack.domain.coach.CoachTurn
 import com.fittrack.domain.coach.FailureKind
+import com.fittrack.domain.coach.MealProposal
 import com.fittrack.domain.coach.MoveProposal
 import com.fittrack.domain.coach.ProposalStatus
 import com.fittrack.domain.coach.ProposalValidator
@@ -58,7 +60,9 @@ data class CoachStatus(val enabled: Boolean, val hasKey: Boolean, val model: Str
     val ready get() = enabled && hasKey
 }
 
-data class ApplyOutcome(val message: String, val plannedId: String? = null, val sessionId: String? = null, val ok: Boolean = true)
+data class ApplyOutcome(
+    val message: String, val plannedId: String? = null, val sessionId: String? = null, val ok: Boolean = true, val mealId: String? = null,
+)
 
 class CoachRepository(
     private val db: AppDatabase,
@@ -69,6 +73,7 @@ class CoachRepository(
     private val plans: PlanRepository,
     private val workouts: WorkoutRepository,
     private val activity: ActivityRepository,
+    private val nutrition: NutritionRepository,
     private val reminders: ReminderScheduler,
     private val scope: CoroutineScope,
 ) {
@@ -244,6 +249,7 @@ class CoachRepository(
         val sessions = sessions28.filter { !it.date.isBefore(today.minusDays(13)) }
         val ids = sessions.map { it.id }.toSet()
         val acts28 = activity.activitiesOnce(today.minusDays(27), today)
+        val food = settings.get().nutritionEnabled
         return CoachContextFormatter.build(
             CoachSnapshot(
                 now = now, zone = zone, profile = p, catalog = catalog.all(),
@@ -258,6 +264,9 @@ class CoachRepository(
                 habits = activity.habitsOnce(),
                 habitLogs = activity.habitLogsOnce(ws, ws.plusDays(6)),
                 waterTodayMl = activity.waterTotal(today),
+                nutritionEnabled = food,
+                foods = if (food) nutrition.foodsOnce() else emptyList(),
+                meals = if (food) nutrition.mealsOnce(today.minusDays(6), today) else emptyList(),
             ),
         )
     }
@@ -265,7 +274,11 @@ class CoachRepository(
     suspend fun validationContext(refs: Map<String, String>): ValidationContext? {
         val p = profiles.get() ?: return null
         val planned = refs.values.distinct().mapNotNull { plans.get(it) }.associateBy { it.id }
-        return ValidationContext(LocalDate.now(), LocalTime.now(), p, catalog.map(), refs, planned)
+        val food = settings.get().nutritionEnabled
+        return ValidationContext(
+            LocalDate.now(), LocalTime.now(), p, catalog.map(), refs, planned,
+            foods = if (food) nutrition.foodMap() else emptyMap(), nutritionEnabled = food,
+        )
     }
 
     /** Proposals of a coach message, re-validated against current data. */
@@ -355,14 +368,22 @@ class CoachRepository(
                         stepGoal = proposal.stepGoal ?: p.stepGoal,
                         activeMinutesGoal = proposal.activeMinutesGoal ?: p.activeMinutesGoal,
                         waterGoalMl = proposal.waterGoalMl ?: p.waterGoalMl,
+                        proteinGoalG = proposal.proteinGoalG ?: p.proteinGoalG,
                     )
                 }
                 runCatching { reminders.rescheduleAll() }
                 recordId = null
                 summary = "Targets: " + listOfNotNull(
                     proposal.stepGoal?.let { "steps $it" }, proposal.activeMinutesGoal?.let { "active $it min" }, proposal.waterGoalMl?.let { "water $it ml" },
+                    proposal.proteinGoalG?.let { "protein $it g" },
                 ).joinToString(", ")
                 outcome = ApplyOutcome("Targets updated")
+            }
+            is MealProposal -> {
+                val id = nutrition.saveFromCoach(proposal.date, proposal.time, proposal.type, proposal.name, proposal.items, proposal.note)
+                recordId = id
+                summary = "Logged ${proposal.title.lowercase()} (${proposal.items.size} item${if (proposal.items.size == 1) "" else "s"}) on ${proposal.date}"
+                outcome = ApplyOutcome("${proposal.title} logged", mealId = id)
             }
         }
         dao.insertAction(

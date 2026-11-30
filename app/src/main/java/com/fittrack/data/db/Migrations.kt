@@ -40,5 +40,40 @@ object Migrations {
         }
     }
 
-    val ALL = arrayOf(MIGRATION_1_2)
+    /** v3: nutrition (food catalog, meals, saved meals) and optional nutrition targets on the profile. */
+    val MIGRATION_2_3 = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `profile` ADD COLUMN `calorieGoal` INTEGER")
+            db.execSQL("ALTER TABLE `profile` ADD COLUMN `proteinGoalG` INTEGER")
+            db.execSQL("ALTER TABLE `profile` ADD COLUMN `fruitVegGoal` INTEGER")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `food_item` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `aliases` TEXT NOT NULL, " +
+                    "`category` TEXT NOT NULL, `kcal` REAL NOT NULL, `proteinG` REAL NOT NULL, `carbsG` REAL NOT NULL, `fatG` REAL NOT NULL, " +
+                    "`fiberG` REAL, `liquid` INTEGER NOT NULL, `weightKnown` INTEGER NOT NULL, `units` TEXT NOT NULL, `note` TEXT NOT NULL, " +
+                    "`brand` TEXT, `source` TEXT NOT NULL, `sourceUpdatedAt` TEXT, `isCustom` INTEGER NOT NULL, `isFavorite` INTEGER NOT NULL, " +
+                    "`updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_food_item_name` ON `food_item` (`name`)")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `meal_log` (`id` TEXT NOT NULL, `date` TEXT NOT NULL, `time` TEXT NOT NULL, `type` TEXT NOT NULL, " +
+                    "`customName` TEXT, `quality` INTEGER, `proteinServings` INTEGER, `fruitVegServings` INTEGER, `notes` TEXT NOT NULL, " +
+                    "`source` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_meal_log_date` ON `meal_log` (`date`)")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `meal_item` (`id` TEXT NOT NULL, `mealId` TEXT NOT NULL, `foodId` TEXT, `name` TEXT NOT NULL, " +
+                    "`quantity` REAL NOT NULL, `unit` TEXT NOT NULL, `grams` REAL, `kcal` REAL NOT NULL, `proteinG` REAL NOT NULL, " +
+                    "`carbsG` REAL NOT NULL, `fatG` REAL NOT NULL, `fiberG` REAL, `orderIndex` INTEGER NOT NULL, PRIMARY KEY(`id`), " +
+                    "FOREIGN KEY(`mealId`) REFERENCES `meal_log`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_meal_item_mealId` ON `meal_item` (`mealId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_meal_item_foodId` ON `meal_item` (`foodId`)")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `meal_template` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `type` TEXT, `items` TEXT NOT NULL, " +
+                    "`useCount` INTEGER NOT NULL, `lastUsedAt` INTEGER, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+            )
+        }
+    }
+
+    val ALL = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 }

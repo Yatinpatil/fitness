@@ -1,6 +1,7 @@
 package com.fittrack.domain.coach
 
 import com.fittrack.domain.model.ActivityType
+import com.fittrack.domain.model.MealType
 import com.fittrack.domain.model.WorkoutKind
 
 /**
@@ -14,6 +15,7 @@ object CoachSchema {
     /** Workout kinds the coach may propose. Cardio is planned through the week planner, not as an exercise list. */
     val workoutKinds = WorkoutKind.entries.filter { it != WorkoutKind.CARDIO }.map { it.name }
     val activityTypes = ActivityType.entries.filter { it != ActivityType.MOVEMENT_BREAK }.map { it.name }
+    val mealTypes = MealType.entries.map { it.name }
 
     private fun str(description: String? = null, format: String? = null): Map<String, Any> = buildMap {
         put("type", "string")
@@ -46,6 +48,14 @@ object CoachSchema {
             "reps_max" to int("0 for time-based moves"),
             "seconds" to int("Hold/work time for time-based moves, else 0"),
             "rest_sec" to int(),
+        ),
+    )
+
+    private val foodItem = obj(
+        linkedMapOf(
+            "food_id" to str("An id from the food list"),
+            "quantity" to num("How many of the unit, e.g. 2 (roti) or 150 (g)"),
+            "unit" to str("One of that food's units from the food list"),
         ),
     )
 
@@ -89,6 +99,18 @@ object CoachSchema {
                 "step_goal" to int("0 = leave unchanged"),
                 "active_minutes_goal" to int("0 = leave unchanged"),
                 "water_goal_ml" to int("0 = leave unchanged"),
+                "protein_goal_g" to int("0 = leave unchanged"),
+            ),
+        ),
+        proposal(
+            "log_meal",
+            linkedMapOf(
+                "date" to str(format = "date"),
+                "time" to str("24-hour HH:MM, or empty if unknown"),
+                "meal_type" to enumOf(mealTypes),
+                "meal_name" to str("Name when meal_type is OTHER, else empty"),
+                "items" to mapOf("type" to "array", "items" to foodItem),
+                "note" to str("Short note, or empty"),
             ),
         ),
     )

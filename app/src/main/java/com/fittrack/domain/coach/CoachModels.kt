@@ -88,6 +88,19 @@ data class RawProposal(
     @SerialName("step_goal") val stepGoal: Int? = null,
     @SerialName("active_minutes_goal") val activeMinutesGoal: Int? = null,
     @SerialName("water_goal_ml") val waterGoalMl: Int? = null,
+    @SerialName("protein_goal_g") val proteinGoalG: Int? = null,
+    // log_meal (also uses date and note)
+    @SerialName("meal_type") val mealType: String? = null,
+    @SerialName("meal_name") val mealName: String? = null,
+    val time: String? = null,
+    val items: List<RawFoodItem>? = null,
+)
+
+@Serializable
+data class RawFoodItem(
+    @SerialName("food_id") val foodId: String,
+    val quantity: Double = 1.0,
+    val unit: String = "",
 )
 
 @Serializable

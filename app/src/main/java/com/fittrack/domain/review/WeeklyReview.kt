@@ -14,6 +14,8 @@ import com.fittrack.domain.Units
 import com.fittrack.domain.model.DataSource
 import com.fittrack.domain.model.PlannedStatus
 import com.fittrack.domain.model.SetType
+import com.fittrack.domain.nutrition.MealWithItems
+import com.fittrack.domain.nutrition.NutritionMath
 import com.fittrack.domain.records.PersonalRecord
 import com.fittrack.domain.records.RecordsCalculator
 import java.time.Duration
@@ -90,6 +92,17 @@ data class WeekData(
     val habits: List<HabitEntity>,
     val habitLogs: List<HabitLogEntity>,
     val history: List<SetHistoryRow>,
+    val meals: List<MealWithItems> = emptyList(),
+)
+
+/** Food summary for a week. Averages are over days with something logged, so unlogged days don't read as zero. */
+data class WeekFood(
+    val daysLogged: Int,
+    val daysCounted: Int,
+    val avgKcal: Int?,
+    val avgProteinG: Int?,
+    val proteinGoalDays: Int,
+    val avgFruitVeg: Double?,
 )
 
 data class WeeklyReview(
@@ -119,6 +132,7 @@ data class WeeklyReview(
     val avgEnergy: Double?,
     val avgSoreness: Double?,
     val observations: List<Observation>,
+    val food: WeekFood? = null,
 ) {
     /** Completed / (planned that are due), null if nothing was due yet. */
     val adherence: Double? get() {
@@ -190,8 +204,23 @@ object WeeklyReviewCalculator {
             avgEnergy = checkIns.mapNotNull { it.energy }.takeIf { it.isNotEmpty() }?.average(),
             avgSoreness = checkIns.mapNotNull { it.soreness }.takeIf { it.isNotEmpty() }?.average(),
             observations = emptyList(),
+            food = food(d.meals.filter { inWeek(it.meal.date) }, d.profile),
         )
         return review.copy(observations = observations(review, d.profile))
+    }
+
+    fun food(meals: List<MealWithItems>, p: ProfileEntity): WeekFood? {
+        if (meals.isEmpty()) return null
+        val days = meals.map { it.meal.date }.distinct().map { NutritionMath.day(it, meals) }
+        val counted = days.filter { it.itemCount > 0 }
+        val fv = days.mapNotNull { it.fruitVegServings }
+        return WeekFood(
+            daysLogged = days.size, daysCounted = counted.size,
+            avgKcal = counted.takeIf { it.isNotEmpty() }?.map { it.totals.kcal }?.average()?.roundToInt(),
+            avgProteinG = counted.takeIf { it.isNotEmpty() }?.map { it.totals.proteinG }?.average()?.roundToInt(),
+            proteinGoalDays = p.proteinGoalG?.let { g -> counted.count { it.totals.proteinG >= g } } ?: 0,
+            avgFruitVeg = fv.takeIf { it.isNotEmpty() }?.average(),
+        )
     }
 
     fun observations(r: WeeklyReview, p: ProfileEntity): List<Observation> {

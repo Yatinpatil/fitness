@@ -118,7 +118,7 @@ data class CoachUiState(
 )
 
 sealed interface CoachEvent {
-    data class Snack(val text: String, val plannedId: String? = null) : CoachEvent
+    data class Snack(val text: String, val plannedId: String? = null, val mealId: String? = null) : CoachEvent
     data class OpenSession(val id: String) : CoachEvent
 }
 
@@ -174,7 +174,7 @@ class CoachViewModel(private val c: AppContainer, initialConversation: String?, 
     fun apply(messageId: String, index: Int, startNow: Boolean = false, activity: ActivityLogEntity? = null) {
         c.appScope.launch {
             val r = c.coach.apply(messageId, index, startNow, activity)
-            events.emit(if (r.sessionId != null) CoachEvent.OpenSession(r.sessionId) else CoachEvent.Snack(r.message, r.plannedId))
+            events.emit(if (r.sessionId != null) CoachEvent.OpenSession(r.sessionId) else CoachEvent.Snack(r.message, r.plannedId, r.mealId))
         }
     }
 
@@ -184,7 +184,9 @@ class CoachViewModel(private val c: AppContainer, initialConversation: String?, 
 private fun usd(v: Double) = "$" + String.format(Locale.US, "%.2f", v)
 
 private fun suggestions(task: CoachTask): List<String> = when (task) {
-    CoachTask.PARSE_LOG -> listOf("Walked 30 minutes after lunch", "Drank 500 ml of water", "Weighed 78.4 kg this morning")
+    CoachTask.PARSE_LOG -> listOf(
+        "Walked 30 minutes after lunch", "Had 2 rotis, dal and bhindi for lunch", "Drank 500 ml of water", "Weighed 78.4 kg this morning",
+    )
     CoachTask.PLAN_WORKOUT -> listOf("20-minute upper body", "Gentle mobility, 15 minutes", "Full body, 30 minutes")
     CoachTask.EXPLAIN -> emptyList() // opened with the question already written
     CoachTask.ANSWER -> listOf(
@@ -196,7 +198,7 @@ private fun suggestions(task: CoachTask): List<String> = when (task) {
 }
 
 private fun placeholder(task: CoachTask) = when (task) {
-    CoachTask.PARSE_LOG -> "Describe what you did…"
+    CoachTask.PARSE_LOG -> "Describe what you did or ate…"
     CoachTask.PLAN_WORKOUT -> "What kind of workout?"
     else -> "Ask your coach…"
 }
@@ -211,6 +213,7 @@ fun CoachScreen(
     onHistory: () -> Unit,
     onOpenPlanned: (String) -> Unit,
     onOpenSession: (String) -> Unit,
+    onOpenMeal: (String) -> Unit,
 ) {
     val vm = appViewModel { CoachViewModel(it, conversationId, task) }
     val s by vm.state.collectAsState()
@@ -228,11 +231,15 @@ fun CoachScreen(
             when (e) {
                 is CoachEvent.OpenSession -> onOpenSession(e.id)
                 is CoachEvent.Snack -> scope.launch {
+                    val openable = e.plannedId != null || e.mealId != null
                     val r = snack.showSnackbar(
-                        e.text, actionLabel = if (e.plannedId != null) "Open" else null,
-                        duration = if (e.plannedId != null) SnackbarDuration.Long else SnackbarDuration.Short,
+                        e.text, actionLabel = if (openable) "Open" else null,
+                        duration = if (openable) SnackbarDuration.Long else SnackbarDuration.Short,
                     )
-                    if (r == SnackbarResult.ActionPerformed && e.plannedId != null) onOpenPlanned(e.plannedId)
+                    if (r == SnackbarResult.ActionPerformed) {
+                        e.plannedId?.let(onOpenPlanned)
+                        e.mealId?.let(onOpenMeal)
+                    }
                 }
             }
         }
@@ -341,7 +348,7 @@ private fun Intro(task: CoachTask, ready: Boolean, onPick: (String) -> Unit) {
             Spacer(Modifier.width(8.dp))
             Text(
                 when (task) {
-                    CoachTask.PARSE_LOG -> "Tell me what you did"
+                    CoachTask.PARSE_LOG -> "Tell me what you did or ate"
                     CoachTask.PLAN_WORKOUT -> "What should we build?"
                     CoachTask.EXPLAIN -> "Let's look at it together"
                     CoachTask.ANSWER -> "Ask about your training"
@@ -350,8 +357,8 @@ private fun Intro(task: CoachTask, ready: Boolean, onPick: (String) -> Unit) {
             )
         }
         Muted(
-            "The coach sees your profile, plan, recent workouts, activity, check-ins and weight. " +
-                "It can suggest workouts, log things you describe, move sessions or adjust targets. Nothing changes until you tap to confirm.",
+            "The coach sees your profile, plan, recent workouts, activity, check-ins, weight and food log. " +
+                "It can suggest workouts, log activities and meals you describe, move sessions or adjust targets. Nothing changes until you tap to confirm.",
             style = MaterialTheme.typography.bodySmall,
         )
         if (ready) {

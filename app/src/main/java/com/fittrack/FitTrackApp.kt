@@ -10,6 +10,7 @@ import com.fittrack.data.prefs.CoachKeyStore
 import com.fittrack.data.prefs.SettingsRepository
 import com.fittrack.data.repo.ActivityRepository
 import com.fittrack.data.repo.CatalogRepository
+import com.fittrack.data.repo.NutritionRepository
 import com.fittrack.data.repo.PlanRepository
 import com.fittrack.data.repo.ProfileRepository
 import com.fittrack.data.repo.WorkoutRepository
@@ -31,11 +32,12 @@ class AppContainer(context: Context) {
     val workouts = WorkoutRepository(db)
     val plans = PlanRepository(db, catalog, profiles, workouts, settings)
     val activity = ActivityRepository(db)
+    val nutrition = NutritionRepository(db, settings)
     val health = HealthConnectRepository(context, db, settings)
-    val backup = BackupRepository(context, db, settings, catalog)
+    val backup = BackupRepository(context, db, settings, catalog, nutrition)
     val reminders = ReminderScheduler(context, settings, profiles, activity)
     val restTimer = RestTimer(context)
-    val coach = CoachRepository(db, settings, CoachKeyStore(context), profiles, catalog, plans, workouts, activity, reminders, appScope)
+    val coach = CoachRepository(db, settings, CoachKeyStore(context), profiles, catalog, plans, workouts, activity, nutrition, reminders, appScope)
 }
 
 class FitTrackApp : Application() {
@@ -48,6 +50,7 @@ class FitTrackApp : Application() {
         Notifications.createChannels(this)
         container.appScope.launch {
             container.catalog.ensureSeeded()
+            container.nutrition.ensureSeeded()
             runCatching { container.plans.ensureCurrentWeek() }
             runCatching { container.reminders.rescheduleAll() }
         }

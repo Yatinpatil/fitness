@@ -95,6 +95,7 @@ class WeeklyReviewViewModel(private val c: AppContainer, private val week: Strin
             habits = c.activity.habitsOnce(),
             habitLogs = c.activity.habitLogsOnce(ws, end),
             history = c.workouts.allHistoryOnce(),
+            meals = if (c.settings.get().nutritionEnabled) c.nutrition.mealsOnce(ws, end) else emptyList(),
         )
         val review = WeeklyReviewCalculator.calculate(data)
         val suggested = review.observations.mapNotNull { it.change }.filter { it != SuggestedChange.KEEP_PLAN && it != SuggestedChange.ADD_WALKS }.toSet()
@@ -201,6 +202,28 @@ fun WeeklyReviewScreen(week: String, onBack: () -> Unit, onTrain: () -> Unit, on
                         (r.avgEnergy?.let { " · energy ${Units.num(it)}/5" } ?: ""), style = MaterialTheme.typography.bodySmall)
                 }
             }
+            r.food?.let { f ->
+                item {
+                    AppCard {
+                        Text("Food", style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(6.dp))
+                        StatRow(listOf(
+                            "days logged" to "${f.daysLogged}",
+                            "avg kcal" to (f.avgKcal?.let { Units.grouped(it) } ?: "–"),
+                            "avg protein" to (f.avgProteinG?.let { "$it g" } ?: "–"),
+                        ))
+                        if (f.daysCounted in 1 until f.daysLogged) {
+                            Muted("Averages use the ${f.daysCounted} days with foods logged.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        s.profile?.proteinGoalG?.takeIf { f.daysCounted > 0 }?.let { g ->
+                            Muted("Protein target ($g g) reached on ${f.proteinGoalDays} of ${f.daysCounted} day${if (f.daysCounted == 1) "" else "s"}",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                        f.avgFruitVeg?.let { Muted("Fruit & veg: ${Units.num(it)} servings a day on average", style = MaterialTheme.typography.bodySmall) }
+                        Muted("Estimates from logged meals.", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
             if (r.observations.isNotEmpty()) {
                 item { SectionTitle("What stood out") }
                 r.observations.forEach { o ->
@@ -228,6 +251,9 @@ fun WeeklyReviewScreen(week: String, onBack: () -> Unit, onTrain: () -> Unit, on
                                 "${r.completedPlanned} of ${n(r.planned - r.upcoming, "planned workout")} done, ${n(r.totalWorkouts, "workout")} in total, " +
                                 "${r.activeMinutes} active minutes on ${n(r.activityDays, "day")}" +
                                 (r.avgSteps?.let { ", about $it steps a day" } ?: "") + ". " +
+                                (r.food?.takeIf { it.daysCounted > 0 }?.let { f ->
+                                    "Food was logged on ${n(f.daysLogged, "day")}, averaging about ${f.avgKcal} kcal and ${f.avgProteinG} g protein. "
+                                } ?: "") +
                                 (if (stood.isNotBlank()) "It noted: $stood " else "") +
                                 "What stands out to you, and what are up to three changes for next week?",
                         )

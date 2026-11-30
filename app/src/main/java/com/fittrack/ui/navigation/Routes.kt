@@ -3,6 +3,8 @@ package com.fittrack.ui.navigation
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import com.fittrack.domain.coach.CoachTask
+import com.fittrack.domain.model.MealType
+import java.time.LocalDate
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -39,6 +41,14 @@ object Routes {
     const val COACH = "coach?c={c}&prompt={prompt}&task={task}"
     const val COACH_SETTINGS = "coach_settings"
     const val COACH_HISTORY = "coach_history"
+    const val NUTRITION = "nutrition?date={date}"
+    const val MEAL = "meal/{id}?date={date}&type={type}"
+    const val NUTRITION_SETTINGS = "nutrition_settings"
+
+    fun nutrition(date: LocalDate? = null) = "nutrition?date=${date ?: ""}"
+
+    /** A meal to edit, or "new" with an optional day and occasion. */
+    fun meal(id: String = "new", date: LocalDate? = null, type: MealType? = null) = "meal/$id?date=${date ?: ""}&type=${type?.name ?: ""}"
 
     fun planned(id: String) = "planned/$id"
     fun session(id: String) = "session/$id"
