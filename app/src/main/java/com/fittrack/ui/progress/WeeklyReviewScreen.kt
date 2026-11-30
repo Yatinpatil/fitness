@@ -10,11 +10,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -149,7 +152,7 @@ class WeeklyReviewViewModel(private val c: AppContainer, private val week: Strin
 private val fmt = DateTimeFormatter.ofPattern("d MMM")
 
 @Composable
-fun WeeklyReviewScreen(week: String, onBack: () -> Unit, onTrain: () -> Unit) {
+fun WeeklyReviewScreen(week: String, onBack: () -> Unit, onTrain: () -> Unit, onAskCoach: (String) -> Unit) {
     val vm = appViewModel(key = "review-$week") { WeeklyReviewViewModel(it, week) }
     val s by vm.state.collectAsState()
     val r = s.review
@@ -213,6 +216,27 @@ fun WeeklyReviewScreen(week: String, onBack: () -> Unit, onTrain: () -> Unit) {
                             }
                         }
                     }
+                }
+            }
+            item {
+                OutlinedButton(
+                    onClick = {
+                        val stood = r.observations.joinToString(" ") { "${it.title}: ${it.body}" }
+                        fun n(count: Int, word: String) = "$count $word" + if (count == 1) "" else "s"
+                        onAskCoach(
+                            "Look at my week of ${r.weekStart.format(fmt)}. The app's review says: " +
+                                "${r.completedPlanned} of ${n(r.planned - r.upcoming, "planned workout")} done, ${n(r.totalWorkouts, "workout")} in total, " +
+                                "${r.activeMinutes} active minutes on ${n(r.activityDays, "day")}" +
+                                (r.avgSteps?.let { ", about $it steps a day" } ?: "") + ". " +
+                                (if (stood.isNotBlank()) "It noted: $stood " else "") +
+                                "What stands out to you, and what are up to three changes for next week?",
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Filled.AutoAwesome, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Ask the coach about this week")
                 }
             }
             if (r.prs.isNotEmpty()) {

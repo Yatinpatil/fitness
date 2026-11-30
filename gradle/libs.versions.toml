@@ -14,6 +14,7 @@ datastore = "1.2.1"
 serialization = "1.9.0"
 coroutines = "1.10.2"
 healthConnect = "1.1.0"
+anthropic = "3.14.0"
 junit = "4.13.2"
 
 [libraries]
@@ -38,6 +39,9 @@ kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
 health-connect = { group = "androidx.health.connect", name = "connect-client", version.ref = "healthConnect" }
+anthropic-java = { group = "com.anthropic", name = "anthropic-java", version.ref = "anthropic" }
+# The SDK's Jackson Kotlin module pulls kotlin-reflect 1.9; keep it in step with the app's Kotlin.
+kotlin-reflect = { group = "org.jetbrains.kotlin", name = "kotlin-reflect", version.ref = "kotlin" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]

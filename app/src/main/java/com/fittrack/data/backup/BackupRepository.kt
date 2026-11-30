@@ -9,6 +9,10 @@ import com.fittrack.data.db.ActivityLogEntity
 import com.fittrack.data.db.AppDatabase
 import com.fittrack.data.db.AppJson
 import com.fittrack.data.db.CheckInEntity
+import com.fittrack.data.db.CoachActionEntity
+import com.fittrack.data.db.CoachConversationEntity
+import com.fittrack.data.db.CoachMessageEntity
+import com.fittrack.data.db.CoachUsageEntity
 import com.fittrack.data.db.DailyStepsEntity
 import com.fittrack.data.db.ExerciseEntity
 import com.fittrack.data.db.HabitEntity
@@ -63,6 +67,11 @@ data class BackupFile(
     val habitLogs: List<HabitLogEntity>,
     val reminderEvents: List<ReminderEventEntity>,
     val weeklyReviews: List<WeeklyReviewEntity>,
+    // Added in schema 2; defaults let schema-1 backups load.
+    val coachConversations: List<CoachConversationEntity> = emptyList(),
+    val coachMessages: List<CoachMessageEntity> = emptyList(),
+    val coachActions: List<CoachActionEntity> = emptyList(),
+    val coachUsage: List<CoachUsageEntity> = emptyList(),
 ) {
     companion object { const val FORMAT = "fittrack-backup" }
 }
@@ -74,6 +83,7 @@ class BackupRepository(
     private val catalog: CatalogRepository,
 ) {
     private val dao = db.backupDao()
+    private val coach = db.coachDao()
 
     suspend fun snapshot(): BackupFile = BackupFile(
         schemaVersion = AppDatabase.SCHEMA_VERSION, exportedAt = Instant.now(), settings = settings.get(),
@@ -84,6 +94,8 @@ class BackupRepository(
         activities = dao.activities(), steps = dao.steps(), checkIns = dao.checkIns(), metrics = dao.metrics(),
         water = dao.water(), habits = dao.habits(), habitLogs = dao.habitLogs(), reminderEvents = dao.reminderEvents(),
         weeklyReviews = dao.weeklyReviews(),
+        coachConversations = coach.allConversations(), coachMessages = coach.allMessages(),
+        coachActions = coach.allActions(), coachUsage = coach.allUsage(),
     )
 
     suspend fun exportJson(uri: Uri) = withContext(Dispatchers.IO) {
@@ -124,6 +136,10 @@ class BackupRepository(
             dao.insertHabitLogs(b.habitLogs)
             dao.insertReminderEvents(b.reminderEvents)
             dao.insertWeeklyReviews(b.weeklyReviews)
+            coach.insertConversations(b.coachConversations)
+            coach.insertMessages(b.coachMessages.filter { m -> b.coachConversations.any { it.id == m.conversationId } })
+            coach.insertActions(b.coachActions)
+            coach.insertUsages(b.coachUsage)
         }
         settings.replace(b.settings)
         "Restored ${b.sessions.size} workouts, ${b.activities.size} activities and ${b.metrics.size} measurements."

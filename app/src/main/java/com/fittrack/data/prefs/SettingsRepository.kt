@@ -51,6 +51,16 @@ data class AppSettings(
     val healthConnectEnabled: Boolean = false,
     val lastHealthSyncEpochMs: Long? = null,
 
+    /** AI coach. The API key is stored separately (see [CoachKeyStore]) so it never lands in a backup file. */
+    val coachEnabled: Boolean = true,
+    val coachModel: String = "claude-opus-5-5",
+    /** low | medium | high */
+    val coachEffort: String = "medium",
+    val coachDailyLimit: Int = 40,
+    val coachMonthlyBudgetUsd: Double = 10.0,
+    /** Blank = Anthropic's API. Set to use your own proxy. */
+    val coachBaseUrl: String = "",
+
     val seedVersion: Int = 0,
     val lastAutoPlannedWeek: String? = null,
     val dismissedInsightKey: String? = null,

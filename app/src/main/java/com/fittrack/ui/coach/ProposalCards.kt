@@ -1,0 +1,189 @@
+package com.fittrack.ui.coach
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MonitorWeight
+import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import com.fittrack.data.db.ExerciseEntity
+import com.fittrack.domain.Units
+import com.fittrack.domain.coach.ActivityProposal
+import com.fittrack.domain.coach.Checked
+import com.fittrack.domain.coach.MoveProposal
+import com.fittrack.domain.coach.Proposal
+import com.fittrack.domain.coach.ProposalStatus
+import com.fittrack.domain.coach.RawProposal
+import com.fittrack.domain.coach.TargetsProposal
+import com.fittrack.domain.coach.WaterProposal
+import com.fittrack.domain.coach.WeightProposal
+import com.fittrack.domain.coach.WorkoutProposal
+import com.fittrack.domain.model.UnitSystem
+import com.fittrack.ui.components.AppCard
+import com.fittrack.ui.components.Muted
+import com.fittrack.ui.profile.formatTime
+import com.fittrack.ui.train.dateLabel
+import com.fittrack.ui.train.kindIcon
+import com.fittrack.ui.train.prescription
+import java.time.LocalDate
+
+/** A validated suggestion with its confirm buttons. Rejected ones are shown, greyed, with the reason. */
+@Composable
+fun ProposalCard(
+    checked: Checked,
+    status: ProposalStatus,
+    exercises: Map<String, ExerciseEntity>,
+    unit: UnitSystem,
+    onApply: (startNow: Boolean) -> Unit,
+    onReview: (ActivityProposal) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    when (checked) {
+        is Checked.Rejected -> AppCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Info, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(10.dp))
+                Muted("The app held back a suggestion: ${checked.reason}", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        is Checked.Ok -> AppCard {
+            val p = checked.proposal
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon(p), null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(title(p, unit), style = MaterialTheme.typography.titleSmall)
+                    subtitle(p, unit)?.let { Muted(it, style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+            if (p is WorkoutProposal) {
+                Spacer(Modifier.height(6.dp))
+                p.items.forEach { item ->
+                    val e = exercises[item.exerciseId]
+                    Text(
+                        "${e?.name ?: item.exerciseId} · ${prescription(item.sets, item.repMin, item.repMax, item.durationSec, e?.logType, e?.unilateral == true)} · rest ${Units.shortDuration(item.restSec)}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            if (p.why.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Muted(p.why, style = MaterialTheme.typography.bodySmall)
+            }
+            checked.notes.forEach { n ->
+                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Top) {
+                    Icon(Icons.Filled.Info, null, Modifier.size(16.dp).padding(top = 2.dp), tint = MaterialTheme.colorScheme.tertiary)
+                    Spacer(Modifier.width(6.dp))
+                    Muted(n, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            when (status) {
+                ProposalStatus.APPLIED -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Done", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
+                ProposalStatus.DISMISSED -> Muted("Not applied", style = MaterialTheme.typography.labelMedium)
+                ProposalStatus.PENDING -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when (p) {
+                        is WorkoutProposal -> {
+                            Button(onClick = { onApply(false) }) { Text("Add to plan") }
+                            if (p.date == LocalDate.now()) FilledTonalButton(onClick = { onApply(true) }) { Text("Start now") }
+                        }
+                        is ActivityProposal -> Button(onClick = { onReview(p) }) { Text("Review & save") }
+                        is WaterProposal, is WeightProposal -> Button(onClick = { onApply(false) }) { Text("Log it") }
+                        is MoveProposal -> Button(onClick = { onApply(false) }) { Text("Move it") }
+                        is TargetsProposal -> Button(onClick = { onApply(false) }) { Text("Update targets") }
+                    }
+                    TextButton(onClick = onDismiss) { Text("Not now") }
+                }
+            }
+        }
+    }
+}
+
+/** An applied or declined suggestion, described from what the coach proposed. */
+@Composable
+fun SettledProposal(raw: RawProposal?, status: ProposalStatus, unit: UnitSystem) {
+    val label = when (raw?.kind) {
+        "workout" -> raw.title ?: "Workout"
+        "log_activity" -> "Log ${raw.activity?.lowercase()?.replace('_', ' ') ?: "activity"} · ${raw.durationMin ?: 0} min"
+        "log_water" -> "Log ${raw.amountMl ?: 0} ml of water"
+        "log_weight" -> "Log weight ${raw.weight ?: 0.0} ${raw.unit ?: Units.weightUnit(unit)}"
+        "move_workout" -> "Move session to " + (raw.newDate?.let { runCatching { dateLabel(LocalDate.parse(it)) }.getOrDefault(it) } ?: "another day")
+        "set_targets" -> "Update daily targets"
+        else -> "Suggestion"
+    }
+    AppCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (status == ProposalStatus.APPLIED) {
+                Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            } else {
+                Icon(Icons.Filled.Info, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.titleSmall)
+                Muted(if (status == ProposalStatus.APPLIED) "Done" else "Not applied", style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+
+private fun icon(p: Proposal): ImageVector = when (p) {
+    is WorkoutProposal -> kindIcon(p.kind)
+    is ActivityProposal -> Icons.AutoMirrored.Filled.DirectionsWalk
+    is WaterProposal -> Icons.Filled.WaterDrop
+    is WeightProposal -> Icons.Filled.MonitorWeight
+    is MoveProposal -> Icons.Filled.Event
+    is TargetsProposal -> Icons.Filled.Flag
+}
+
+private fun title(p: Proposal, unit: UnitSystem): String = when (p) {
+    is WorkoutProposal -> p.title
+    is ActivityProposal -> "Log ${p.type.label.lowercase()} · ${p.minutes} min"
+    is WaterProposal -> "Log ${Units.grouped(p.ml)} ml of water"
+    is WeightProposal -> "Log weight ${Units.formatWeight(p.kg, unit)}"
+    is MoveProposal -> "Move ${p.title}"
+    is TargetsProposal -> "Update daily targets"
+}
+
+private fun subtitle(p: Proposal, unit: UnitSystem): String? = when (p) {
+    is WorkoutProposal -> "${dateLabel(p.date)} · ~${p.estimatedMinutes} min · ${p.kind.label.lowercase()} · ${p.items.size} exercises"
+    is ActivityProposal -> listOfNotNull(
+        dateLabel(p.date) + (p.start?.let { " at ${formatTime(it)}" } ?: ""),
+        p.distanceKm?.let { Units.formatDistance(it * 1000.0, unit) },
+        p.note.takeIf { it.isNotBlank() },
+    ).joinToString(" · ")
+    is WaterProposal -> dateLabel(p.date)
+    is WeightProposal -> dateLabel(p.date)
+    is MoveProposal -> "${dateLabel(p.from)} → ${dateLabel(p.to)}"
+    is TargetsProposal -> listOfNotNull(
+        p.stepGoal?.let { "${Units.grouped(it)} steps" },
+        p.activeMinutesGoal?.let { "$it active min" },
+        p.waterGoalMl?.let { "${Units.grouped(it)} ml water" },
+    ).joinToString(" · ")
+}

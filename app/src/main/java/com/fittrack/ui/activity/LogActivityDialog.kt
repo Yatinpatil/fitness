@@ -44,6 +44,7 @@ fun LogActivityDialog(
     existing: ActivityLogEntity? = null,
     onSave: (ActivityLogEntity) -> Unit,
     onDismiss: () -> Unit,
+    title: String? = null,
 ) {
     val zone = ZoneId.systemDefault()
     val startInit = existing?.startAt?.atZone(zone)?.toLocalDateTime() ?: LocalDateTime.now().minusMinutes(initialMinutes.toLong())
@@ -59,7 +60,7 @@ fun LogActivityDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (existing == null) "Log activity" else "Edit activity") },
+        title = { Text(title ?: if (existing == null) "Log activity" else "Edit activity") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 ChipSelector(loggable, setOf(type), { it.label }, { type = it })

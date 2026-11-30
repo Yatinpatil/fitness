@@ -26,7 +26,11 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.fittrack.domain.coach.CoachTask
 import com.fittrack.ui.activity.ActivityScreen
+import com.fittrack.ui.coach.CoachHistoryScreen
+import com.fittrack.ui.coach.CoachScreen
+import com.fittrack.ui.coach.CoachSettingsScreen
 import com.fittrack.ui.activity.CheckInScreen
 import com.fittrack.ui.activity.HabitsScreen
 import com.fittrack.ui.exercise.ExerciseDetailScreen
@@ -108,6 +112,7 @@ fun AppNavHost(startDestination: String, routeRequests: MutableStateFlow<String?
                     onOpenSession = { nav.navigate(Routes.session(it)) { launchSingleTop = true } },
                     onCheckIn = { nav.navigate(Routes.CHECKIN) },
                     onHabits = { nav.navigate(Routes.HABITS) },
+                    onCoach = { prompt, task -> nav.navigate(Routes.coach(prompt = prompt, task = task)) },
                 )
             }
             composable(Routes.TRAIN) {
@@ -124,6 +129,7 @@ fun AppNavHost(startDestination: String, routeRequests: MutableStateFlow<String?
                     onCheckIn = { nav.navigate(Routes.CHECKIN) },
                     onHabits = { nav.navigate(Routes.HABITS) },
                     onReminders = { nav.navigate(Routes.REMINDERS) },
+                    onDescribe = { nav.navigate(Routes.coach(task = CoachTask.PARSE_LOG)) },
                 )
             }
             composable(Routes.PROGRESS) {
@@ -138,6 +144,7 @@ fun AppNavHost(startDestination: String, routeRequests: MutableStateFlow<String?
                     onEdit = { nav.navigate(Routes.EDIT_PROFILE) },
                     onReminders = { nav.navigate(Routes.REMINDERS) },
                     onHealth = { nav.navigate(Routes.HEALTH) },
+                    onCoach = { nav.navigate(Routes.COACH_SETTINGS) },
                     onData = { nav.navigate(Routes.DATA) },
                     onSafety = { nav.navigate(Routes.SAFETY) },
                 )
@@ -213,6 +220,35 @@ fun AppNavHost(startDestination: String, routeRequests: MutableStateFlow<String?
                     week = e.arguments?.getString("week") ?: "current",
                     onBack = { if (!nav.popBackStack()) nav.tab(Routes.HOME) },
                     onTrain = { nav.tab(Routes.TRAIN) },
+                    onAskCoach = { prompt -> nav.navigate(Routes.coach(prompt = prompt, task = CoachTask.EXPLAIN)) },
+                )
+            }
+            composable(
+                Routes.COACH,
+                arguments = listOf(
+                    navArgument("c") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("prompt") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("task") { type = NavType.StringType; defaultValue = CoachTask.ANSWER.name },
+                ),
+            ) { e ->
+                CoachScreen(
+                    conversationId = e.arguments?.getString("c")?.ifBlank { null },
+                    prompt = e.arguments?.getString("prompt")?.ifBlank { null },
+                    task = runCatching { CoachTask.valueOf(e.arguments?.getString("task").orEmpty()) }.getOrDefault(CoachTask.ANSWER),
+                    onBack = { nav.popBackStack() },
+                    onSettings = { nav.navigate(Routes.COACH_SETTINGS) },
+                    onHistory = { nav.navigate(Routes.COACH_HISTORY) },
+                    onOpenPlanned = { nav.navigate(Routes.planned(it)) },
+                    onOpenSession = { nav.navigate(Routes.session(it)) { launchSingleTop = true } },
+                )
+            }
+            composable(Routes.COACH_SETTINGS) { CoachSettingsScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.COACH_HISTORY) {
+                // Opening a chat replaces the coach screen underneath, so Back returns to where the coach was opened from.
+                CoachHistoryScreen(
+                    onBack = { nav.popBackStack() },
+                    onOpen = { id -> nav.navigate(Routes.coach(id)) { popUpTo(Routes.COACH) { inclusive = true } } },
+                    onNew = { nav.navigate(Routes.coach()) { popUpTo(Routes.COACH) { inclusive = true } } },
                 )
             }
             composable(Routes.EDIT_PROFILE) { EditProfileScreen(onBack = { nav.popBackStack() }) }

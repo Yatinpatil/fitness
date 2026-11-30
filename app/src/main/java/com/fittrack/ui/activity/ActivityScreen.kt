@@ -134,7 +134,7 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
 }
 
 @Composable
-fun ActivityScreen(onCheckIn: () -> Unit, onHabits: () -> Unit, onReminders: () -> Unit) {
+fun ActivityScreen(onCheckIn: () -> Unit, onHabits: () -> Unit, onReminders: () -> Unit, onDescribe: () -> Unit) {
     val vm = appViewModel { ActivityViewModel(it) }
     val s by vm.state.collectAsState()
     val snack = remember { SnackbarHostState() }
@@ -229,10 +229,10 @@ fun ActivityScreen(onCheckIn: () -> Unit, onHabits: () -> Unit, onReminders: () 
                     else { Text(r.level.label); Muted(r.recommendation, style = MaterialTheme.typography.bodySmall) }
                 }
             }
-            item { SectionTitle("Last 2 weeks") }
+            item { SectionTitle("Last 2 weeks", action = "Describe it", onAction = onDescribe) }
             if (s.activities.isEmpty()) item { Muted("Walks, runs, rides and anything else you log show up here.") }
             items(s.activities, key = { it.id }) { a ->
-                AppCard(onClick = { if (a.source == DataSource.MANUAL) editing = a }) {
+                AppCard(onClick = { if (a.source == DataSource.MANUAL || a.source == DataSource.AI) editing = a }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(if (a.type == com.fittrack.domain.model.ActivityType.MOVEMENT_BREAK) Icons.Filled.SelfImprovement else Icons.AutoMirrored.Filled.DirectionsWalk,
                             null, tint = MaterialTheme.colorScheme.primary)
@@ -243,6 +243,7 @@ fun ActivityScreen(onCheckIn: () -> Unit, onHabits: () -> Unit, onReminders: () 
                                 .joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                         }
                         if (a.source == DataSource.HEALTH_CONNECT) Tag("Health Connect")
+                        if (a.source == DataSource.AI) Tag("Coach")
                         IconButton(onClick = { vm.delete(a.id) }) { Icon(Icons.Filled.Close, "Delete activity") }
                     }
                 }

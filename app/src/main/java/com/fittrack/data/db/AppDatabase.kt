@@ -26,8 +26,12 @@ import androidx.room.TypeConverters
         HabitLogEntity::class,
         ReminderEventEntity::class,
         WeeklyReviewEntity::class,
+        CoachConversationEntity::class,
+        CoachMessageEntity::class,
+        CoachActionEntity::class,
+        CoachUsageEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -46,14 +50,15 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun reminderEventDao(): ReminderEventDao
     abstract fun weeklyReviewDao(): WeeklyReviewDao
     abstract fun backupDao(): BackupDao
+    abstract fun coachDao(): CoachDao
 
     companion object {
-        const val SCHEMA_VERSION = 1
+        const val SCHEMA_VERSION = 2
 
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "fittrack.db")
-                // Future schema changes must ship explicit Migrations (tested in androidTest);
-                // never fall back to destructive migration for personal data.
+                // Schema changes ship explicit Migrations; never fall back to destructive migration for personal data.
+                .addMigrations(*Migrations.ALL)
                 .build()
     }
 }

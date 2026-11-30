@@ -3,8 +3,10 @@ package com.fittrack
 import android.app.Application
 import android.content.Context
 import com.fittrack.data.backup.BackupRepository
+import com.fittrack.data.coach.CoachRepository
 import com.fittrack.data.db.AppDatabase
 import com.fittrack.data.health.HealthConnectRepository
+import com.fittrack.data.prefs.CoachKeyStore
 import com.fittrack.data.prefs.SettingsRepository
 import com.fittrack.data.repo.ActivityRepository
 import com.fittrack.data.repo.CatalogRepository
@@ -33,6 +35,7 @@ class AppContainer(context: Context) {
     val backup = BackupRepository(context, db, settings, catalog)
     val reminders = ReminderScheduler(context, settings, profiles, activity)
     val restTimer = RestTimer(context)
+    val coach = CoachRepository(db, settings, CoachKeyStore(context), profiles, catalog, plans, workouts, activity, reminders, appScope)
 }
 
 class FitTrackApp : Application() {

@@ -114,6 +114,14 @@ class PlanRepository(
         return db.withTransaction { insertGenerated(g, weekStart(date, profile), DataSource.MANUAL) }
     }
 
+    /** A workout the person accepted from the coach. The caller has already validated it. Returns planned id. */
+    suspend fun createFromCoach(date: LocalDate, title: String, kind: WorkoutKind, items: List<PlanItem>, targetMinutes: Int, estimatedMinutes: Int): String {
+        val profile = profiles.require()
+        val intensity = if (kind == WorkoutKind.MOBILITY) Intensity.EASY else Intensity.MODERATE
+        val g = GeneratedWorkout(date, title, kind, intensity, targetMinutes, estimatedMinutes, items = items)
+        return db.withTransaction { insertGenerated(g, weekStart(date, profile), DataSource.AI) }
+    }
+
     // ------------------------------------------------------------- edits
 
     /** Move a workout. Returns a gentle warning if it lands next to another hard session. */

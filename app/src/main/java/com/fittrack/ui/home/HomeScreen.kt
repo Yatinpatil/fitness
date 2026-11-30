@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,6 +64,7 @@ import com.fittrack.data.db.SetHistoryRow
 import com.fittrack.data.db.WorkoutSessionEntity
 import com.fittrack.data.prefs.AppSettings
 import com.fittrack.domain.Units
+import com.fittrack.domain.coach.CoachTask
 import com.fittrack.domain.model.DataSource
 import com.fittrack.domain.model.MetricType
 import com.fittrack.domain.model.PlannedStatus
@@ -229,6 +232,7 @@ fun HomeScreen(
     onOpenSession: (String) -> Unit,
     onCheckIn: () -> Unit,
     onHabits: () -> Unit,
+    onCoach: (prompt: String?, task: CoachTask) -> Unit,
 ) {
     val vm = appViewModel { HomeViewModel(it) }
     val s by vm.state.collectAsState()
@@ -250,8 +254,13 @@ fun HomeScreen(
             item {
                 val hour = LocalTime.now().hour
                 val greet = when { hour < 12 -> "Good morning"; hour < 17 -> "Good afternoon"; else -> "Good evening" }
-                Text(greet + (p.displayName?.let { ", $it" } ?: ""), style = MaterialTheme.typography.headlineSmall)
-                Muted(today.format(DateTimeFormatter.ofPattern("EEEE d MMMM")))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(greet + (p.displayName?.let { ", $it" } ?: ""), style = MaterialTheme.typography.headlineSmall)
+                        Muted(today.format(DateTimeFormatter.ofPattern("EEEE d MMMM")))
+                    }
+                    FilledTonalIconButton(onClick = { onCoach(null, CoachTask.ANSWER) }) { Icon(Icons.Filled.AutoAwesome, "Ask the coach") }
+                }
             }
             s.active?.let { a ->
                 item { Banner("Workout in progress: ${a.title}. Tap to resume.", Tone.POSITIVE, Icons.Filled.PlayArrow) { onOpenSession(a.id) } }
@@ -344,6 +353,7 @@ fun HomeScreen(
                     QuickAction(Icons.Filled.MonitorWeight, "Weight") { weightOpen = true }
                     QuickAction(Icons.Filled.WaterDrop, "+250 ml") { vm.addWater(250) }
                     QuickAction(Icons.Filled.Bedtime, "Check-in") { onCheckIn() }
+                    QuickAction(Icons.Filled.AutoAwesome, "Coach") { onCoach(null, CoachTask.ANSWER) }
                 }
             }
             if (s.habits.isNotEmpty()) {
@@ -374,6 +384,9 @@ fun HomeScreen(
                             IconButton(onClick = { vm.dismissInsight(ins.key) }) {
                                 Icon(Icons.Filled.Close, contentDescription = "Dismiss", tint = MaterialTheme.colorScheme.onSecondaryContainer)
                             }
+                        }
+                        TextButton(onClick = { onCoach("The app showed me this insight: \"${ins.text}\". What's behind it, and what should I do about it?", CoachTask.EXPLAIN) }) {
+                            Text("Ask the coach about this")
                         }
                     }
                 }

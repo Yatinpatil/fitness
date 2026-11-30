@@ -126,6 +126,8 @@ enum class DataSource(val label: String) {
     APP("App"),
     RULES("Planner rules"),
     IMPORTED("Imported"),
+    /** Proposed by the AI coach and confirmed by the user. */
+    AI("Coach"),
 }
 
 @Serializable

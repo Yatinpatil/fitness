@@ -1,6 +1,8 @@
 package com.fittrack.ui.navigation
 
+import android.net.Uri
 import androidx.compose.runtime.Composable
+import com.fittrack.domain.coach.CoachTask
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -34,6 +36,9 @@ object Routes {
     const val DATA = "data"
     const val HEALTH = "health"
     const val SAFETY = "safety"
+    const val COACH = "coach?c={c}&prompt={prompt}&task={task}"
+    const val COACH_SETTINGS = "coach_settings"
+    const val COACH_HISTORY = "coach_history"
 
     fun planned(id: String) = "planned/$id"
     fun session(id: String) = "session/$id"
@@ -44,6 +49,10 @@ object Routes {
     fun template(id: String = "new") = "template/$id"
     fun review(week: String) = "review/$week"
     fun reviewRouteForToday() = review("current")
+
+    /** Opens the coach, optionally on an existing chat or with a message prefilled (never auto-sent). */
+    fun coach(conversationId: String? = null, prompt: String? = null, task: CoachTask = CoachTask.ANSWER) =
+        "coach?c=${conversationId.orEmpty()}&prompt=${Uri.encode(prompt.orEmpty())}&task=${task.name}"
 
     val topLevel = listOf(HOME, TRAIN, ACTIVITY, PROGRESS, PROFILE)
 

@@ -72,6 +72,14 @@ class ActivityRepository(private val db: AppDatabase) {
     fun waterTotals(start: LocalDate, end: LocalDate) = db.waterDao().observeTotals(start, end)
     suspend fun waterTotal(date: LocalDate) = db.waterDao().totalForDate(date)
     suspend fun addWater(ml: Int) = db.waterDao().insert(WaterLogEntity(date = LocalDate.now(), at = Instant.now(), amountMl = ml))
+
+    /** Water for a given day (today = now, earlier days = midday). Returns the log id. */
+    suspend fun addWaterOn(date: LocalDate, ml: Int): String {
+        val at = if (date == LocalDate.now()) Instant.now() else date.atTime(12, 0).atZone(zone).toInstant()
+        val w = WaterLogEntity(date = date, at = at, amountMl = ml)
+        db.waterDao().insert(w)
+        return w.id
+    }
     suspend fun deleteWater(id: String) = db.waterDao().delete(id)
 
     // ------------------------------------------------------------- habits
