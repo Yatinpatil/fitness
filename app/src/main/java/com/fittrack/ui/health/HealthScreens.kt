@@ -1,0 +1,161 @@
+package com.fittrack.ui.health
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.health.connect.client.PermissionController
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.fittrack.AppContainer
+import com.fittrack.ui.components.AppCard
+import com.fittrack.ui.components.AppScaffold
+import com.fittrack.ui.components.Banner
+import com.fittrack.ui.components.Muted
+import com.fittrack.ui.components.Tone
+import com.fittrack.ui.navigation.appViewModel
+import com.fittrack.ui.profile.SwitchRow
+import com.fittrack.ui.theme.FitTrackTheme
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+class HealthViewModel(private val c: AppContainer) : ViewModel() {
+    val granted = MutableStateFlow<Set<String>>(emptySet())
+    val settings = c.settings.settings
+    val messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val permissions = c.health.permissions
+    val available = c.health.isAvailable()
+    val needsUpdate = c.health.needsUpdate()
+    val syncing = MutableStateFlow(false)
+
+    init { refresh() }
+
+    fun refresh() = viewModelScope.launch { granted.value = c.health.granted() }
+
+    fun onPermissionResult(result: Set<String>) = viewModelScope.launch {
+        granted.value = c.health.granted()
+        if (result.isNotEmpty()) {
+            c.settings.update { it.copy(healthConnectEnabled = true) }
+            sync()
+        }
+    }
+
+    fun setEnabled(v: Boolean) = viewModelScope.launch { c.settings.update { it.copy(healthConnectEnabled = v) } }
+
+    fun sync() = viewModelScope.launch {
+        syncing.value = true
+        val r = c.health.sync(30)
+        syncing.value = false
+        messages.emit(r.error ?: "Imported ${r.days} days of steps, ${r.activities} activities, ${r.weights} weigh-ins")
+    }
+}
+
+@Composable
+fun HealthConnectScreen(onBack: () -> Unit) {
+    val vm = appViewModel { HealthViewModel(it) }
+    val granted by vm.granted.collectAsState()
+    val s by vm.settings.collectAsState(initial = com.fittrack.data.prefs.AppSettings())
+    val syncing by vm.syncing.collectAsState()
+    val snack = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { vm.onPermissionResult(it) }
+    LaunchedEffect(Unit) { vm.messages.collect { scope.launch { snack.showSnackbar(it) } } }
+
+    AppScaffold("Health Connect", onBack = onBack, snackbarHost = { SnackbarHost(snack) }) { pad ->
+        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Muted("Optional. FitTrack can read steps, distance, exercise sessions and weight recorded by your phone or watch. " +
+                "It never writes to Health Connect, and everything works without it.")
+            when {
+                vm.needsUpdate -> Banner("Health Connect needs an update from the Play Store.", Tone.WARNING) {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.apps.healthdata")))
+                }
+                !vm.available -> Banner("Health Connect isn't available on this device. Enter steps manually on the Activity tab.", Tone.INFO)
+                else -> {
+                    AppCard {
+                        Text("Permissions: ${granted.size} of ${vm.permissions.size} granted", style = MaterialTheme.typography.titleMedium)
+                        listOf("Steps", "Distance", "Exercise sessions", "Weight").forEach { Muted("• $it", style = MaterialTheme.typography.bodySmall) }
+                        Spacer(Modifier.height(8.dp))
+                        if (granted.size < vm.permissions.size) Button(onClick = { launcher.launch(vm.permissions) }) {
+                            Text(if (granted.isEmpty()) "Connect" else "Grant remaining")
+                        }
+                    }
+                    if (granted.isNotEmpty()) AppCard {
+                        SwitchRow("Use Health Connect data", "Steps from Health Connect replace manual entries", s.healthConnectEnabled, vm::setEnabled)
+                        Muted("Last sync: " + (s.lastHealthSyncEpochMs?.let {
+                            Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d MMM HH:mm"))
+                        } ?: "never"), style = MaterialTheme.typography.bodySmall)
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(onClick = vm::sync, enabled = !syncing) { Text(if (syncing) "Syncing…" else "Sync last 30 days") }
+                        Spacer(Modifier.height(8.dp))
+                        Muted("Syncs automatically when you open the app. Duplicate records are skipped, and overlapping workouts are counted once in active minutes.",
+                            style = MaterialTheme.typography.labelSmall)
+                    }
+                    Muted("Imported data also stays in Health Connect. Removing it from FitTrack doesn't delete it there; manage that in Health Connect settings.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+/** Shown by Health Connect when the user asks why FitTrack wants access. Required for the permission flow. */
+class HealthRationaleActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            FitTrackTheme {
+                androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+                    Column(Modifier.padding(24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Why FitTrack reads health data", style = MaterialTheme.typography.headlineSmall)
+                        Rationale()
+                        Button(onClick = { finish() }) { Text("Close") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Rationale() {
+    Text("FitTrack is a personal training log. It reads:")
+    Text("• Steps and distance: to show daily movement and your step goal.")
+    Text("• Exercise sessions: so walks, runs and rides recorded by your watch count toward active minutes.")
+    Text("• Weight: to show your weight trend.")
+    Text("Data is stored only on this device, is never sent anywhere, and nothing is written back to Health Connect. You can revoke access at any time.")
+    Banner("You can use FitTrack fully without Health Connect.", Tone.INFO, Icons.Filled.Favorite)
+}

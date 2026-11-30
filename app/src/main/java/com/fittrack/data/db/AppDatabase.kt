@@ -1,0 +1,59 @@
+package com.fittrack.data.db
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.TypeConverters
+
+@Database(
+    entities = [
+        ProfileEntity::class,
+        ExerciseEntity::class,
+        TemplateEntity::class,
+        TemplateExerciseEntity::class,
+        PlannedWorkoutEntity::class,
+        PlannedExerciseEntity::class,
+        WorkoutSessionEntity::class,
+        SessionExerciseEntity::class,
+        SetLogEntity::class,
+        ActivityLogEntity::class,
+        DailyStepsEntity::class,
+        CheckInEntity::class,
+        MetricEntryEntity::class,
+        WaterLogEntity::class,
+        HabitEntity::class,
+        HabitLogEntity::class,
+        ReminderEventEntity::class,
+        WeeklyReviewEntity::class,
+    ],
+    version = 1,
+    exportSchema = true,
+)
+@TypeConverters(Converters::class)
+abstract class AppDatabase : RoomDatabase() {
+    abstract fun profileDao(): ProfileDao
+    abstract fun exerciseDao(): ExerciseDao
+    abstract fun templateDao(): TemplateDao
+    abstract fun planDao(): PlanDao
+    abstract fun sessionDao(): SessionDao
+    abstract fun activityDao(): ActivityDao
+    abstract fun stepsDao(): StepsDao
+    abstract fun checkInDao(): CheckInDao
+    abstract fun metricDao(): MetricDao
+    abstract fun waterDao(): WaterDao
+    abstract fun habitDao(): HabitDao
+    abstract fun reminderEventDao(): ReminderEventDao
+    abstract fun weeklyReviewDao(): WeeklyReviewDao
+    abstract fun backupDao(): BackupDao
+
+    companion object {
+        const val SCHEMA_VERSION = 1
+
+        fun build(context: Context): AppDatabase =
+            Room.databaseBuilder(context, AppDatabase::class.java, "fittrack.db")
+                // Future schema changes must ship explicit Migrations (tested in androidTest);
+                // never fall back to destructive migration for personal data.
+                .build()
+    }
+}

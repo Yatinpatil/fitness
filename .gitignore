@@ -1,0 +1,23 @@
+# Gradle / Kotlin build state
+.gradle/
+.kotlin/
+build/
+app/build/
+
+# Machine-local SDK path
+local.properties
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Signing keys (none in use today; keep them out if added later)
+*.jks
+*.keystore
+
+# OS clutter
+.DS_Store
+Thumbs.db

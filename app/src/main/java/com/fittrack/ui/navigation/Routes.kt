@@ -1,0 +1,61 @@
+package com.fittrack.ui.navigation
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fittrack.AppContainer
+import com.fittrack.FitTrackApp
+
+object Routes {
+    const val ONBOARDING = "onboarding"
+    const val HOME = "home"
+    const val TRAIN = "train"
+    const val ACTIVITY = "activity"
+    const val PROGRESS = "progress"
+    const val PROFILE = "profile"
+
+    const val PLANNED = "planned/{id}"
+    const val SESSION = "session/{id}"
+    const val SUMMARY = "summary/{id}"
+    const val LIBRARY = "library?pick={pick}"
+    const val EXERCISE = "exercise/{id}"
+    const val EXERCISE_EDIT = "exercise_edit/{id}"
+    const val TEMPLATE = "template/{id}"
+    const val HISTORY = "history"
+    const val CHECKIN = "checkin"
+    const val HABITS = "habits"
+    const val METRICS = "metrics"
+    const val REVIEW = "review/{week}"
+    const val EDIT_PROFILE = "edit_profile"
+    const val REMINDERS = "reminders"
+    const val DATA = "data"
+    const val HEALTH = "health"
+    const val SAFETY = "safety"
+
+    fun planned(id: String) = "planned/$id"
+    fun session(id: String) = "session/$id"
+    fun summary(id: String) = "summary/$id"
+    fun library(pick: Boolean = false) = "library?pick=$pick"
+    fun exercise(id: String) = "exercise/$id"
+    fun exerciseEdit(id: String = "new") = "exercise_edit/$id"
+    fun template(id: String = "new") = "template/$id"
+    fun review(week: String) = "review/$week"
+    fun reviewRouteForToday() = review("current")
+
+    val topLevel = listOf(HOME, TRAIN, ACTIVITY, PROGRESS, PROFILE)
+
+    const val PICK_KEY = "picked_exercise"
+}
+
+/** ViewModel creation with the app's manual DI container. */
+@Composable
+inline fun <reified VM : ViewModel> appViewModel(key: String? = null, crossinline create: (AppContainer) -> VM): VM {
+    val container = (LocalContext.current.applicationContext as FitTrackApp).container
+    return viewModel(key = key, factory = viewModelFactory { initializer { create(container) } })
+}
+
+@Composable
+fun appContainer(): AppContainer = (LocalContext.current.applicationContext as FitTrackApp).container

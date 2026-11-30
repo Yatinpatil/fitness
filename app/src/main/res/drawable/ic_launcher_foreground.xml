@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive icon foreground (108dp canvas, art kept inside the 66dp safe zone). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- progress arc -->
+    <path
+        android:strokeColor="#4FD1C5"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M54,27 A27,27 0 1,1 27,54" />
+    <!-- dumbbell -->
+    <path
+        android:fillColor="#E8F4F2"
+        android:pathData="M36,50h4v8h-4z M41,45h5v18h-5z M62,45h5v18h-5z M68,50h4v8h-4z M46,52h16v4H46z" />
+</vector>

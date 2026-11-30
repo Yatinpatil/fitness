@@ -1,0 +1,230 @@
+package com.fittrack.ui.navigation
+
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.fittrack.ui.activity.ActivityScreen
+import com.fittrack.ui.activity.CheckInScreen
+import com.fittrack.ui.activity.HabitsScreen
+import com.fittrack.ui.exercise.ExerciseDetailScreen
+import com.fittrack.ui.exercise.ExerciseEditScreen
+import com.fittrack.ui.exercise.ExerciseLibraryScreen
+import com.fittrack.ui.health.HealthConnectScreen
+import com.fittrack.ui.home.HomeScreen
+import com.fittrack.ui.onboarding.OnboardingScreen
+import com.fittrack.ui.profile.DataScreen
+import com.fittrack.ui.profile.EditProfileScreen
+import com.fittrack.ui.profile.ProfileScreen
+import com.fittrack.ui.profile.RemindersScreen
+import com.fittrack.ui.profile.SafetyScreen
+import com.fittrack.ui.progress.MetricsScreen
+import com.fittrack.ui.progress.ProgressScreen
+import com.fittrack.ui.progress.WeeklyReviewScreen
+import com.fittrack.ui.train.PlannedWorkoutScreen
+import com.fittrack.ui.train.TemplateEditorScreen
+import com.fittrack.ui.train.TrainScreen
+import com.fittrack.ui.workout.ActiveWorkoutScreen
+import com.fittrack.ui.workout.HistoryScreen
+import com.fittrack.ui.workout.SummaryScreen
+import kotlinx.coroutines.flow.MutableStateFlow
+
+private data class Tab(val route: String, val label: String, val icon: ImageVector)
+
+private val tabs = listOf(
+    Tab(Routes.HOME, "Home", Icons.Filled.Home),
+    Tab(Routes.TRAIN, "Train", Icons.Filled.FitnessCenter),
+    Tab(Routes.ACTIVITY, "Activity", Icons.AutoMirrored.Filled.DirectionsWalk),
+    Tab(Routes.PROGRESS, "Progress", Icons.Filled.Insights),
+    Tab(Routes.PROFILE, "Profile", Icons.Filled.Person),
+)
+
+private fun NavHostController.tab(route: String) = navigate(route) {
+    popUpTo(Routes.HOME) { saveState = true }
+    launchSingleTop = true
+    restoreState = true
+}
+
+@Composable
+fun AppNavHost(startDestination: String, routeRequests: MutableStateFlow<String?>) {
+    val nav = rememberNavController()
+    val entry by nav.currentBackStackEntryAsState()
+    val current = entry?.destination?.route
+    val pending by routeRequests.collectAsState()
+
+    LaunchedEffect(pending, current) {
+        val r = pending ?: return@LaunchedEffect
+        if (current != null && current != Routes.ONBOARDING) {
+            routeRequests.value = null
+            if (r in Routes.topLevel) nav.tab(r) else nav.navigate(r) { launchSingleTop = true }
+        }
+    }
+
+    Scaffold(
+        bottomBar = {
+            if (current in Routes.topLevel) {
+                NavigationBar {
+                    tabs.forEach { t ->
+                        NavigationBarItem(
+                            selected = current == t.route,
+                            onClick = { if (current != t.route) nav.tab(t.route) },
+                            icon = { Icon(t.icon, contentDescription = null) },
+                            label = { Text(t.label) },
+                        )
+                    }
+                }
+            }
+        },
+    ) { pad ->
+        NavHost(nav, startDestination, Modifier.padding(pad).consumeWindowInsets(pad)) {
+            composable(Routes.ONBOARDING) {
+                OnboardingScreen(onFinished = { nav.navigate(Routes.HOME) { popUpTo(Routes.ONBOARDING) { inclusive = true } } })
+            }
+            composable(Routes.HOME) {
+                HomeScreen(
+                    onOpenPlanned = { nav.navigate(Routes.planned(it)) },
+                    onOpenSession = { nav.navigate(Routes.session(it)) { launchSingleTop = true } },
+                    onCheckIn = { nav.navigate(Routes.CHECKIN) },
+                    onHabits = { nav.navigate(Routes.HABITS) },
+                )
+            }
+            composable(Routes.TRAIN) {
+                TrainScreen(
+                    onOpenPlanned = { nav.navigate(Routes.planned(it)) },
+                    onOpenSession = { nav.navigate(Routes.session(it)) { launchSingleTop = true } },
+                    onLibrary = { nav.navigate(Routes.library(false)) },
+                    onHistory = { nav.navigate(Routes.HISTORY) },
+                    onTemplate = { nav.navigate(Routes.template(it)) },
+                )
+            }
+            composable(Routes.ACTIVITY) {
+                ActivityScreen(
+                    onCheckIn = { nav.navigate(Routes.CHECKIN) },
+                    onHabits = { nav.navigate(Routes.HABITS) },
+                    onReminders = { nav.navigate(Routes.REMINDERS) },
+                )
+            }
+            composable(Routes.PROGRESS) {
+                ProgressScreen(
+                    onReview = { nav.navigate(Routes.review(it)) },
+                    onMetrics = { nav.navigate(Routes.METRICS) },
+                    onExercise = { nav.navigate(Routes.exercise(it)) },
+                )
+            }
+            composable(Routes.PROFILE) {
+                ProfileScreen(
+                    onEdit = { nav.navigate(Routes.EDIT_PROFILE) },
+                    onReminders = { nav.navigate(Routes.REMINDERS) },
+                    onHealth = { nav.navigate(Routes.HEALTH) },
+                    onData = { nav.navigate(Routes.DATA) },
+                    onSafety = { nav.navigate(Routes.SAFETY) },
+                )
+            }
+            composable(Routes.PLANNED) { e ->
+                PlannedWorkoutScreen(
+                    id = e.arguments?.getString("id")!!,
+                    onBack = { nav.popBackStack() },
+                    onOpenSession = { nav.navigate(Routes.session(it)) { launchSingleTop = true } },
+                    onExercise = { nav.navigate(Routes.exercise(it)) },
+                )
+            }
+            composable(Routes.SESSION) { e ->
+                val id = e.arguments?.getString("id")!!
+                val picked by e.savedStateHandle.getStateFlow<String?>(Routes.PICK_KEY, null).collectAsState()
+                ActiveWorkoutScreen(
+                    sessionId = id,
+                    pickedExerciseId = picked,
+                    onPickedConsumed = { e.savedStateHandle[Routes.PICK_KEY] = null },
+                    onBack = { if (!nav.popBackStack()) nav.navigate(Routes.HOME) },
+                    onAddExercise = { nav.navigate(Routes.library(true)) },
+                    onFinished = { sid -> nav.navigate(Routes.summary(sid)) { popUpTo(Routes.SESSION) { inclusive = true } } },
+                    onDiscarded = { if (!nav.popBackStack()) nav.navigate(Routes.HOME) },
+                    onExercise = { nav.navigate(Routes.exercise(it)) },
+                )
+            }
+            composable(Routes.SUMMARY) { e ->
+                SummaryScreen(
+                    id = e.arguments?.getString("id")!!,
+                    onBack = { nav.popBackStack() },
+                    onDone = { if (!nav.popBackStack(Routes.HOME, inclusive = false)) nav.tab(Routes.HOME) },
+                    onExercise = { nav.navigate(Routes.exercise(it)) },
+                )
+            }
+            composable(Routes.LIBRARY, arguments = listOf(navArgument("pick") { type = NavType.BoolType; defaultValue = false })) { e ->
+                ExerciseLibraryScreen(
+                    pickMode = e.arguments?.getBoolean("pick") ?: false,
+                    onBack = { nav.popBackStack() },
+                    onPick = { id ->
+                        nav.previousBackStackEntry?.savedStateHandle?.set(Routes.PICK_KEY, id)
+                        nav.popBackStack()
+                    },
+                    onOpen = { nav.navigate(Routes.exercise(it)) },
+                    onCreate = { nav.navigate(Routes.exerciseEdit()) },
+                )
+            }
+            composable(Routes.EXERCISE) { e ->
+                ExerciseDetailScreen(
+                    id = e.arguments?.getString("id")!!,
+                    onBack = { nav.popBackStack() },
+                    onOpen = { nav.navigate(Routes.exercise(it)) },
+                    onEdit = { nav.navigate(Routes.exerciseEdit(it)) },
+                )
+            }
+            composable(Routes.EXERCISE_EDIT) { e -> ExerciseEditScreen(e.arguments?.getString("id")!!, onBack = { nav.popBackStack() }) }
+            composable(Routes.TEMPLATE) { e ->
+                val picked by e.savedStateHandle.getStateFlow<String?>(Routes.PICK_KEY, null).collectAsState()
+                TemplateEditorScreen(
+                    id = e.arguments?.getString("id")!!,
+                    pickedExerciseId = picked,
+                    onPickedConsumed = { e.savedStateHandle[Routes.PICK_KEY] = null },
+                    onBack = { nav.popBackStack() },
+                    onAddExercise = { nav.navigate(Routes.library(true)) },
+                    onStarted = { sid -> nav.navigate(Routes.session(sid)) { popUpTo(Routes.TEMPLATE) { inclusive = true } } },
+                )
+            }
+            composable(Routes.HISTORY) { HistoryScreen(onBack = { nav.popBackStack() }, onOpen = { nav.navigate(Routes.summary(it)) }) }
+            composable(Routes.CHECKIN) { CheckInScreen(onBack = { if (!nav.popBackStack()) nav.tab(Routes.HOME) }) }
+            composable(Routes.HABITS) { HabitsScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.METRICS) { MetricsScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.REVIEW) { e ->
+                WeeklyReviewScreen(
+                    week = e.arguments?.getString("week") ?: "current",
+                    onBack = { if (!nav.popBackStack()) nav.tab(Routes.HOME) },
+                    onTrain = { nav.tab(Routes.TRAIN) },
+                )
+            }
+            composable(Routes.EDIT_PROFILE) { EditProfileScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.REMINDERS) { RemindersScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.HEALTH) { HealthConnectScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.SAFETY) { SafetyScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.DATA) {
+                DataScreen(
+                    onBack = { nav.popBackStack() },
+                    onReset = { nav.navigate(Routes.ONBOARDING) { popUpTo(nav.graph.id) { inclusive = true } } },
+                )
+            }
+        }
+    }
+}
