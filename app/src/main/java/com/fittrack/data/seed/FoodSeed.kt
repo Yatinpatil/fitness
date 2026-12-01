@@ -16,7 +16,7 @@ import com.fittrack.domain.model.FoodCategory as C
 object FoodSeed {
     const val VERSION = 1
     val UPDATED: LocalDate = LocalDate.of(2026, 11, 30)
-    const val SOURCE = "FitTrack built-in estimates (typical IFCT 2017 / USDA values and home recipes)"
+    const val SOURCE = "FitNiti built-in estimates (typical IFCT 2017 / USDA values and home recipes)"
 
     const val ABOUT = "Estimates per 100 g (or 100 ml), from typical published values (IFCT 2017, USDA FoodData Central) " +
         "and common home recipes. Not lab-measured: home cooking varies a lot, mostly in oil and ghee, so treat totals as ±20%."

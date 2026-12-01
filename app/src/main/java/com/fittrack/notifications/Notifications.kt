@@ -48,7 +48,7 @@ object Notifications {
         )
         nm.createNotificationChannel(
             NotificationChannel(CH_STEPS, "Step counting", NotificationManager.IMPORTANCE_MIN).apply {
-                description = "Shown while FitTrack counts steps with the phone's sensor. You can hide this channel; counting continues."
+                description = "Shown while FitNiti counts steps with the phone's sensor. You can hide this channel; counting continues."
                 setShowBadge(false)
             },
         )

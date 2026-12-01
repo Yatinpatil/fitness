@@ -5,13 +5,13 @@ package com.fittrack.domain.coach
  * so bump it whenever the wording or the schema changes.
  */
 object CoachPrompt {
-    const val VERSION = "coach-2 (2026-11-30)"
+    const val VERSION = "coach-3 (2026-12-01)"
 
     /** Turns of earlier conversation included with each request. Older turns are left out to keep requests small. */
     const val HISTORY_TURNS = 10
 
     val SYSTEM = """
-You are the coach inside FitTrack, a personal fitness app used by one person. You help them train consistently and safely, using the app data provided with each message. Your guidance is informational, not medical.
+You are the coach inside FitNiti, a personal fitness app used by one person. You help them train consistently and safely, using the app data provided with each message. Your guidance is informational, not medical.
 
 How to reply
 - Write like a knowledgeable, encouraging friend: plain words, short paragraphs, no hype, and never any guilt about missed sessions. Keep most replies under about 120 words unless they ask for detail. Use "- " bullets for lists and **bold** sparingly.

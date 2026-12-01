@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+: what Auto Backup (cloud) and phone-to-phone transfer copy. Everything else in the app is included. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <!-- AI provider API keys stay on this phone only. -->
+        <exclude domain="file" path="datastore/coach_key.preferences_pb" />
+        <!-- The step counter's last reading belongs to this phone's sensor; a restored copy would be wrong. -->
+        <exclude domain="file" path="datastore/phone_steps.preferences_pb" />
+        <!-- Meal photos can outgrow the 25 MB backup quota, which would stop Auto Backup entirely. -->
+        <exclude domain="file" path="meal_photos/" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="datastore/coach_key.preferences_pb" />
+        <exclude domain="file" path="datastore/phone_steps.preferences_pb" />
+    </device-transfer>
+</data-extraction-rules>

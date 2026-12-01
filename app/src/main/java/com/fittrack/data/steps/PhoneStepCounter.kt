@@ -27,7 +27,7 @@ import java.time.ZoneId
 private val Context.phoneStepStore by preferencesDataStore(name = "phone_steps")
 
 /**
- * FitTrack's own step counting from the phone's hardware step counter. [StepCounterService] feeds readings in;
+ * FitNiti's own step counting from the phone's hardware step counter. [StepCounterService] feeds readings in;
  * this turns them into "This phone" rows in daily_steps (with hourly counts, so sedentary time works too).
  * The last reading is kept in its own store, not in settings, so backups never carry a stale counter value.
  */
@@ -77,7 +77,7 @@ class PhoneStepCounter(private val context: Context, private val db: AppDatabase
         if (!hasSensor()) return NO_SENSOR
         if (!hasPermission()) return NO_PERMISSION
         settings.update { it.copy(phoneStepsEnabled = true) }
-        return if (StepCounterService.start(context)) null else "Couldn't start step counting. Open FitTrack and try again."
+        return if (StepCounterService.start(context)) null else "Couldn't start step counting. Open FitNiti and try again."
     }
 
     /** Turns counting off and forgets the baseline, so turning it on later doesn't spread a long gap over past days. */
@@ -93,7 +93,7 @@ class PhoneStepCounter(private val context: Context, private val db: AppDatabase
     }
 
     companion object {
-        const val NO_SENSOR = "This phone has no step sensor, so FitTrack can't count steps itself. Health Connect or manual entry still work."
-        const val NO_PERMISSION = "Step counting needs the Physical activity permission. Allow it, or turn it on in Android Settings → Apps → FitTrack → Permissions."
+        const val NO_SENSOR = "This phone has no step sensor, so FitNiti can't count steps itself. Health Connect or manual entry still work."
+        const val NO_PERMISSION = "Step counting needs the Physical activity permission. Allow it, or turn it on in Android Settings → Apps → FitNiti → Permissions."
     }
 }

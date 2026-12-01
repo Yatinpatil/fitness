@@ -1,8 +1,16 @@
-# FitTrack: personal fitness app (Android)
+# FitNiti: personal fitness app (Android)
 
 A private, offline-first training planner and log built from
 `Personal_Fitness_OS_Design_Technical_Spec.pdf`. It's a single-user app with no account, backend or analytics.
 Everything works offline except the optional AI coach, which calls the AI provider you pick (Anthropic Claude, OpenAI, Google Gemini, OpenRouter, Groq, Mistral, DeepSeek, xAI, or your own OpenAI-compatible server such as Ollama) with your own key.
+
+## Publishing on Google Play
+
+Everything for the Play Store listing is in [`docs/play-store/`](docs/play-store/README.md): a step-by-step checklist
+(including the 12-tester closed test that new personal accounts need), listing text, Data safety answers, policy
+declarations and store graphics. The privacy policy is [`docs/privacy-policy.html`](docs/privacy-policy.html), served by
+GitHub Pages. Published values (support email, privacy policy URL, optional report form) live in `release.properties`.
+The upload key is outside the repo; `keystore.properties` (git-ignored) points to it.
 
 ## Build & install
 
@@ -12,13 +20,16 @@ Requirements: Android SDK (platform 36), Android Studio's bundled JDK 21 (config
 # Unit tests (planner, progression, readiness, records, reminders, weekly review, coach, nutrition)
 .\gradlew.bat :app:testDebugUnitTest
 
-# Installable APK (minified, ~8 MB, signed with the debug key for sideloading)
+# Installable APK (minified, ~10 MB). Signed with the Play upload key when keystore.properties exists, else the debug key
 .\gradlew.bat :app:assembleRelease
 adb install -r app\build\outputs\apk\release\app-release.apk
+
+# App Bundle for Google Play
+.\gradlew.bat :app:bundleRelease
 ```
 
 Alternatively, open the folder in Android Studio and run the `app` configuration. The debug build installs
-side by side as `com.fittrack.personal.debug`.
+side by side as `com.fitniti.personal.debug`.
 
 ## What's in it
 
@@ -38,7 +49,7 @@ side by side as `com.fittrack.personal.debug`.
 | Monthly review | Workouts, planned done, active days and minutes, steps, workouts by week, records, weight first week vs last, sleep, habits and food for any month, with "ask the coach about this month". |
 | Weekly review | Adherence, activity, records, up to 3 observations, next week's plan as a preview you accept (optionally with "one fewer day"/"shorter sessions"). |
 | Reminders | Workout, movement breaks (work hours/days), water, check-in, weekly review, per-habit; quiet hours, snooze, re-registered after reboot. |
-| Step counting | Optional, Profile → Steps. FitTrack counts steps itself with the phone's hardware step sensor while you carry it; no other app is needed. A foreground service keeps the sensor registered (Android blocks sensor events to background apps) and shows a quiet, minimised notification with today's steps. The sensor reports a running total since the phone started, so FitTrack stores the difference between readings, spreads each gap over clock hours (a walk across midnight lands on both days), detects phone restarts, and resumes after a restart or app update. Hourly counts also feed sedentary time. Needs the Physical activity permission. With Health Connect on too, each day uses the higher count; counted steps beat a manual entry. |
+| Step counting | Optional, Profile → Steps. FitNiti counts steps itself with the phone's hardware step sensor while you carry it; no other app is needed. A foreground service keeps the sensor registered (Android blocks sensor events to background apps) and shows a quiet, minimised notification with today's steps. The sensor reports a running total since the phone started, so FitNiti stores the difference between readings, spreads each gap over clock hours (a walk across midnight lands on both days), detects phone restarts, and resumes after a restart or app update. Hourly counts also feed sedentary time. Needs the Physical activity permission. With Health Connect on too, each day uses the higher count; counted steps beat a manual entry. |
 | Health Connect | Read-only steps, distance, exercise sessions, weight, sleep, resting heart rate, active calories and hourly steps; deduplicated; syncs hourly in the background (WorkManager, where Health Connect allows background reads) and on open; required rationale screen included. |
 | Food (optional) | Spec §6.9. Meals by occasion (breakfast/lunch/snack/dinner/custom) from a built-in catalog of ~180 Indian and everyday foods with household measures (roti, katori, plate, glass, piece…) or grams/ml. Search copes with spellings and other names (chapathi, daal, panner, idly). Recent foods, favourites, saved meals for one-tap logging, your own foods (per 100 g or per serving). A quick log that skips counting: meal quality plus protein and fruit/veg servings. Daily totals for calories, protein, carbs, fat and fiber, with optional protein/calorie/fruit-veg targets. Every number is labelled as an estimate, and the source, serving assumptions and update date are shown in Food settings. Can be switched off. |
 | Meal from a photo | Snap or pick a photo of your plate, add a note if you like ("cooked in ghee"), and the coach's model lists what it sees. Foods it matches to the catalog are priced by the app; anything else gets the model's own estimate. Each item shows a confidence level, the total shows a likely calorie range, and you get one follow-up question when an answer would sharpen the estimate. You review and adjust everything in the meal editor before saving; the photo is kept with the meal. Uses your coach key and limits (a few US cents a photo). |
@@ -51,8 +62,8 @@ side by side as `com.fittrack.personal.debug`.
 
 1. In the app: **Profile → AI coach**, pick a provider: Anthropic Claude, OpenAI, Google Gemini, OpenRouter, Groq,
    Mistral, DeepSeek, xAI Grok, or **Other (OpenAI-compatible)** for anything else that speaks the OpenAI
-   `/chat/completions` API (Ollama or LM Studio on your computer, a company gateway…; enter its address, e.g.
-   `http://192.168.1.20:11434/v1`).
+   `/chat/completions` API over HTTPS (a company gateway, or Ollama/LM Studio behind HTTPS; a server running on the
+   phone itself can use `http://localhost`).
 2. Create an API key on that provider's site (the screen says where), paste it, then **Test connection**.
 3. Pick a model. For Claude choose Opus 5.5 / Sonnet 5.5 / Haiku 5.5; for the others tap **Choose from your account**
    to list the models your key can use (or type a name). Photo estimates need a model that accepts images; DeepSeek
@@ -68,8 +79,7 @@ goes through one OpenAI-compatible client (`data/coach/OpenAiCoachProvider.kt`) 
 JSON schema. It asks for schema-constrained output first and falls back to JSON mode and then plain text when a
 provider rejects that, remembering what worked per model. The reply is pulled out of code fences or extra text,
 parsed leniently, and then goes through the same proposal validator as Claude's, so a weaker model can't apply
-anything unchecked. Plain `http://` is allowed (for servers on your own network) and the settings screen warns
-about it.
+anything unchecked. Plain `http://` is allowed only to the phone itself (`localhost`); everything else must be HTTPS, so health data never crosses a network unencrypted.
 Entry points: the sparkle button on Home, Activity → "Describe it", Food → "Describe a meal to the coach",
 Weekly review → "Ask the coach about this week", and "Ask the coach about this" on Home insights.
 

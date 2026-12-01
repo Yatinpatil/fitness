@@ -41,6 +41,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,6 +82,8 @@ import kotlin.math.roundToInt
 data class PhotoMealState(
     val coachReady: Boolean = true,
     val providerLabel: String? = null,
+    val provider: com.fittrack.data.coach.LlmProvider? = null,
+    val consented: Boolean = true,
     val photoPath: String? = null,
     val bytes: ByteArray? = null,
     val preview: Bitmap? = null,
@@ -97,7 +101,8 @@ class PhotoMealViewModel(private val c: AppContainer, private val date: LocalDat
     /** True once the photo was handed to the editor; otherwise it's deleted when the screen closes. */
     private var handedOver = false
 
-    init { viewModelScope.launch { val st = c.coach.status.first(); state.update { it.copy(coachReady = st.ready, providerLabel = st.provider.label) } } }
+    init { viewModelScope.launch { val st = c.coach.status.first()
+        state.update { it.copy(coachReady = st.ready, providerLabel = st.provider.label, provider = st.provider, consented = st.consented) }  } }
 
     fun picked(uri: Uri) = viewModelScope.launch {
         state.update { it.copy(busy = true, problem = null) }
@@ -114,6 +119,12 @@ class PhotoMealViewModel(private val c: AppContainer, private val date: LocalDat
 
     fun setType(t: MealType) = state.update { it.copy(type = t) }
     fun setNote(n: String) = state.update { it.copy(note = n) }
+
+    fun consentAndAnalyze() = viewModelScope.launch {
+        state.value.provider?.let { c.coach.consent(it) }
+        state.update { it.copy(consented = true) }
+        analyze()
+    }
 
     fun analyze() = viewModelScope.launch {
         val s = state.value
@@ -162,6 +173,11 @@ fun PhotoMealScreen(
     val pickPhoto = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     val takePhoto = { runCatching { camera.launch(captureUri) } }
 
+    var askConsent by remember { mutableStateOf(false) }
+    if (askConsent) s.provider?.let { pr ->
+        com.fittrack.ui.coach.CoachConsentDialog(pr, photo = true, onAgree = vm::consentAndAnalyze, onDismiss = { askConsent = false })
+    }
+
     AppScaffold("Meal from a photo", onBack = onBack) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (!s.coachReady || s.needsSetup) {
@@ -209,7 +225,7 @@ fun PhotoMealScreen(
                         Text("Looking at your photo…")
                     }
                 } else {
-                    Button(onClick = vm::analyze, enabled = s.bytes != null, modifier = Modifier.fillMaxWidth()) {
+                    Button(onClick = { if (s.consented) vm.analyze() else askConsent = true }, enabled = s.bytes != null, modifier = Modifier.fillMaxWidth()) {
                         Text(if (s.result == null) "Estimate nutrition" else "Estimate again")
                     }
                     if (s.result == null) {

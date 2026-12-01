@@ -224,6 +224,6 @@ fun TargetsSection(p: ProfileEntity, onChange: (ProfileEntity) -> Unit) {
     }
 }
 
-const val SAFETY_TEXT = "FitTrack gives general fitness guidance, not medical advice. Start conservatively. " +
+const val SAFETY_TEXT = "FitNiti gives general fitness guidance, not medical advice. Start conservatively. " +
     "Stop and seek urgent help for chest pain, fainting, severe shortness of breath, or sudden weakness, numbness or confusion. " +
     "For pain that is severe, persistent or getting worse, see a qualified professional. Your restrictions always win over any suggestion."

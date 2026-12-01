@@ -158,7 +158,7 @@ private fun AddMetricDialog(type: MetricType, u: UnitSystem, onSave: (MetricType
                 OutlinedButton(onClick = { pick = true }) { Text(dateLabel(date)) }
                 OutlinedTextField(notes, { notes = it }, label = { Text("Note") }, singleLine = true)
                 if (type == MetricType.BLOOD_PRESSURE || type == MetricType.RESTING_HR) {
-                    Muted("For your own records only; FitTrack doesn't interpret these readings.", style = MaterialTheme.typography.labelSmall)
+                    Muted("For your own records only; FitNiti doesn't interpret these readings.", style = MaterialTheme.typography.labelSmall)
                 }
             }
         },

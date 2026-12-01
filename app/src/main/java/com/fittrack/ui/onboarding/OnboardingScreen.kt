@@ -236,7 +236,7 @@ private fun Welcome() {
                     Icon(Icons.Filled.Bolt, null, tint = cs.onPrimary, modifier = Modifier.size(26.dp))
                 }
                 Spacer(Modifier.width(10.dp))
-                Text("FitTrack", style = MaterialTheme.typography.titleLarge)
+                Text("FitNiti", style = MaterialTheme.typography.titleLarge)
             }
         }
         Spacer(Modifier.height(24.dp))

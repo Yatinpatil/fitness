@@ -97,6 +97,10 @@ class DataViewModel(private val c: AppContainer) : ViewModel() {
     }
     fun reset(onDone: () -> Unit) = run {
         c.backup.resetAll()
+        // Everything else the app keeps: meal photo files, AI provider keys, and the step counter's state.
+        runCatching { c.nutrition.cleanupPhotos() }
+        runCatching { c.coach.clearAllKeys() }
+        runCatching { c.phoneSteps.disable() }
         c.reminders.rescheduleAll()
         onDone()
         "All data deleted"
@@ -125,13 +129,13 @@ fun DataScreen(onBack: () -> Unit, onReset: () -> Unit) {
                 Text("Full backup (JSON)", style = MaterialTheme.typography.titleMedium)
                 Muted("Everything: profile, settings, plans, workouts, activities, measurements, sleep, food, goals, habits and coach chats. Restore it on any phone.")
                 Spacer(Modifier.height(8.dp))
-                Button(enabled = !busy, onClick = { exportJson.launch("fittrack-backup-$stamp.json") }) { Text("Save backup") }
+                Button(enabled = !busy, onClick = { exportJson.launch("fitniti-backup-$stamp.json") }) { Text("Save backup") }
             }
             AppCard {
                 Text("Spreadsheet export (CSV)", style = MaterialTheme.typography.titleMedium)
                 Muted("A zip of CSV files (workouts, sets, activities, steps, measurements, check-ins, sleep, water, meals, habits) for Excel or Sheets.")
                 Spacer(Modifier.height(8.dp))
-                OutlinedButton(enabled = !busy, onClick = { exportCsv.launch("fittrack-export-$stamp.zip") }) { Text("Export CSV") }
+                OutlinedButton(enabled = !busy, onClick = { exportCsv.launch("fitniti-export-$stamp.zip") }) { Text("Export CSV") }
             }
             AppCard {
                 Text("Restore from backup", style = MaterialTheme.typography.titleMedium)
@@ -146,7 +150,7 @@ fun DataScreen(onBack: () -> Unit, onReset: () -> Unit) {
                     Muted("Saves a full JSON backup once a day to a file you choose. Pick a location in Google Drive (or another cloud app) to keep a copy " +
                         "off the phone.")
                     Spacer(Modifier.height(8.dp))
-                    Button(enabled = !busy, onClick = { autoPick.launch("fittrack-auto-backup.json") }) { Text("Choose where to save") }
+                    Button(enabled = !busy, onClick = { autoPick.launch("fitniti-auto-backup.json") }) { Text("Choose where to save") }
                 } else {
                     Muted("On. Last backup: " + (s.autoBackupLastMs?.let {
                         java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("d MMM HH:mm"))
@@ -173,10 +177,10 @@ fun DataScreen(onBack: () -> Unit, onReset: () -> Unit) {
         }
     }
     pendingImport?.let { uri ->
-        ConfirmDialog("Replace all data?", "Everything currently in FitTrack is replaced by the backup. Consider saving a backup first.", "Restore",
+        ConfirmDialog("Replace all data?", "Everything currently in FitNiti is replaced by the backup. Consider saving a backup first.", "Restore",
             onConfirm = { vm.import(uri) {} }, onDismiss = { pendingImport = null }, destructive = true)
     }
-    if (resetStep == 1) ConfirmDialog("Delete all data?", "Workouts, plans, measurements, habits and settings will be erased.", "Continue",
+    if (resetStep == 1) ConfirmDialog("Delete all data?", "Workouts, plans, measurements, food and meal photos, coach chats, API keys, habits and settings will be erased from this phone.", "Continue",
         onConfirm = { resetStep = 2 }, onDismiss = { if (resetStep == 1) resetStep = 0 }, destructive = true)
     if (resetStep == 2) ConfirmDialog("Are you sure?", "This can't be undone.", "Delete everything",
         onConfirm = { vm.reset(onReset) }, onDismiss = { resetStep = 0 }, destructive = true)

@@ -1,4 +1,12 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
+
+/** Published values (support email, privacy policy URL…), kept in one file at the project root. */
+val releaseProps = Properties().apply { rootProject.file("release.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
+fun releaseValue(key: String): String = releaseProps.getProperty(key, "").trim()
+
+/** Upload key for Google Play; keystore.properties is git-ignored and points at a keystore outside the repo. */
+val keystoreProps = rootProject.file("keystore.properties").takeIf { it.exists() }?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
 
 plugins {
     alias(libs.plugins.android.application)
@@ -13,11 +21,27 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.fittrack.personal"
+        applicationId = "com.fitniti.personal"
         minSdk = 28
         targetSdk = 36
+        // Bump versionCode for every upload to Google Play.
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "1.0.0"
+        buildConfigField("String", "SUPPORT_EMAIL", "\"${releaseValue("supportEmail")}\"")
+        buildConfigField("String", "PRIVACY_POLICY_URL", "\"${releaseValue("privacyPolicyUrl")}\"")
+        buildConfigField("String", "REPORT_FORM_URL", "\"${releaseValue("reportFormUrl")}\"")
+        buildConfigField("String", "REPORT_FORM_FIELDS", "\"${releaseValue("reportFormFields")}\"")
+    }
+
+    signingConfigs {
+        if (keystoreProps != null) {
+            create("upload") {
+                storeFile = file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
@@ -28,8 +52,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Personal sideloaded app: sign release with the debug key so it installs directly.
-            signingConfig = signingConfigs.getByName("debug")
+            // Signed with the Play upload key when keystore.properties exists; otherwise with the debug key for local installs.
+            signingConfig = if (keystoreProps != null) signingConfigs.getByName("upload") else signingConfigs.getByName("debug")
         }
     }
 
@@ -40,6 +64,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     testOptions {

@@ -64,7 +64,11 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /** [configured] = key (where needed), server address and model are all set for the selected [provider]. */
-data class CoachStatus(val enabled: Boolean, val configured: Boolean, val model: String, val provider: LlmProvider = LlmProvider.ANTHROPIC) {
+data class CoachStatus(
+    val enabled: Boolean, val configured: Boolean, val model: String, val provider: LlmProvider = LlmProvider.ANTHROPIC,
+    /** The person agreed to send their data to [provider]. */
+    val consented: Boolean = false,
+) {
     val ready get() = enabled && configured
 
     /** "Claude Opus 5.5", "OpenAI · gpt-…", or just the model for a self-hosted server. */
@@ -131,11 +135,18 @@ class CoachRepository(
         val p = s.llmProvider
         keys.apiKey(p.id).map { k ->
             val e = s.endpoint(p)
-            CoachStatus(s.coachEnabled, (k != null || !p.keyRequired) && e.model.isNotBlank() && e.baseUrlFor(p).isNotBlank(), e.model, p)
+            CoachStatus(s.coachEnabled, (k != null || !p.keyRequired) && e.model.isNotBlank() && e.baseUrlFor(p).isNotBlank(), e.model, p,
+                consented = p.id in s.coachConsents)
         }
     }
 
     fun apiKey(p: LlmProvider): Flow<String?> = keys.apiKey(p.id)
+
+    /** Removes every provider's API key (used by "Delete all data"). */
+    suspend fun clearAllKeys() = LlmProvider.entries.forEach { keys.set(it.id, null) }
+
+    /** Records that the person agreed to send their data to [p]. */
+    suspend fun consent(p: LlmProvider) = settings.update { it.copy(coachConsents = it.coachConsents + p.id) }
     suspend fun setApiKey(p: LlmProvider, k: String?) = keys.set(p.id, k)
 
     /** Why the coach can't run yet, in words, or null when it's set up. */

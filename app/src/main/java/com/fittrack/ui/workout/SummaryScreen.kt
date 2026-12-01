@@ -128,7 +128,7 @@ fun shareText(d: SessionDetail, ex: Map<String, ExerciseEntity>, history: List<S
         appendLine("New records: " + prs.joinToString("; ") { "${ex[it.exerciseId]?.name ?: it.exerciseId} ${recordText(it, ex[it.exerciseId], u)}" })
     }
     if (s.notes.isNotBlank()) { appendLine(); appendLine(s.notes.trim()) }
-    append("\n— logged with FitTrack")
+    append("\n— logged with FitNiti")
 }
 
 @Composable

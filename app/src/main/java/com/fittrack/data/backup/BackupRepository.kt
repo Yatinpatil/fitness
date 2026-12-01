@@ -132,8 +132,8 @@ class BackupRepository(
         val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
             ?: error("Could not read the file")
         val b = runCatching { AppJson.decodeFromString(BackupFile.serializer(), text) }
-            .getOrElse { throw IllegalArgumentException("Not a FitTrack backup file (${it.message})") }
-        require(b.format == BackupFile.FORMAT) { "Not a FitTrack backup file" }
+            .getOrElse { throw IllegalArgumentException("Not a FitNiti backup file (${it.message})") }
+        require(b.format == BackupFile.FORMAT) { "Not a FitNiti backup file" }
         require(b.schemaVersion <= AppDatabase.SCHEMA_VERSION) {
             "Backup is from a newer app version (schema ${b.schemaVersion}). Update the app first."
         }

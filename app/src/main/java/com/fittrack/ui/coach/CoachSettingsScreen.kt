@@ -137,15 +137,14 @@ class CoachSettingsViewModel(private val c: AppContainer) : ViewModel() {
 
 private fun usd(v: Double) = "$" + String.format(Locale.US, "%.2f", v)
 
-private fun validUrl(u: String) = u.isEmpty() || u.startsWith("https://") || u.startsWith("http://")
+private val localHosts = setOf("localhost", "127.0.0.1", "10.0.2.2")
+private fun httpHost(u: String) = u.removePrefix("http://").substringBefore('/').substringBefore(':')
 
-/** Warning for unencrypted addresses outside this device. */
-private fun httpWarning(u: String): String? {
-    if (!u.startsWith("http://")) return null
-    val host = u.removePrefix("http://").substringBefore('/').substringBefore(':')
-    return if (host in setOf("localhost", "127.0.0.1", "10.0.2.2")) null
-    else "Plain http isn't encrypted, and your key and data travel as-is. Use it only on your own network."
-}
+/** HTTPS anywhere; plain http only to this phone itself (the app blocks unencrypted traffic elsewhere). */
+private fun validUrl(u: String) = u.isEmpty() || u.startsWith("https://") || (u.startsWith("http://") && httpHost(u) in localHosts)
+
+private fun httpWarning(u: String): String? =
+    if (u.startsWith("http://") && httpHost(u) !in localHosts) "Use https://. Plain http is only allowed to a server on this phone (http://localhost)." else null
 
 private fun priceText(v: Double?) = v?.let { String.format(Locale.US, "%.4f", it).trimEnd('0').trimEnd('.') } ?: ""
 
@@ -190,7 +189,7 @@ fun CoachSettingsScreen(onBack: () -> Unit) {
                     var url by remember(p, ep.baseUrl) { mutableStateOf(ep.baseUrl) }
                     OutlinedTextField(
                         value = url, onValueChange = { url = it.trim() }, singleLine = true, label = { Text("Server address") },
-                        placeholder = { Text("http://192.168.1.20:11434/v1") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        placeholder = { Text("https://my-server.example.com/v1") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {

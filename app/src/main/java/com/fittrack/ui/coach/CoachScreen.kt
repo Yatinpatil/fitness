@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
@@ -163,6 +164,8 @@ class CoachViewModel(private val c: AppContainer, initialConversation: String?, 
         CoachUiState(true, id, msgs, busy, st, p, ex, cost, r)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CoachUiState())
 
+    fun consent(p: com.fittrack.data.coach.LlmProvider) = viewModelScope.launch { c.coach.consent(p) }
+
     fun send(text: String) {
         val t = text.trim()
         if (t.isEmpty()) return
@@ -237,6 +240,13 @@ fun CoachScreen(
     val focus = LocalFocusManager.current
     val unit = s.profile?.unitSystem ?: UnitSystem.METRIC
     val ready = s.status?.ready == true
+    var consentFor by remember { mutableStateOf<String?>(null) }
+    var reporting by remember { mutableStateOf<CoachMessageEntity?>(null) }
+    val sendNow: (String) -> Unit = { text ->
+        val st = s.status
+        if (st != null && !st.consented) consentFor = text
+        else { vm.send(text); input = ""; focus.clearFocus() }
+    }
     val voice = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
         val heard = r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (!heard.isNullOrBlank()) input = (input.trimEnd() + " " + heard).trim()
@@ -324,7 +334,7 @@ fun CoachScreen(
                         Spacer(Modifier.width(8.dp))
                         FilledIconButton(
                             // Drop the keyboard so the reply and its suggestion cards are visible.
-                            onClick = { vm.send(input); input = ""; focus.clearFocus() },
+                            onClick = { sendNow(input) },
                             enabled = ready && !s.busy && input.isNotBlank(),
                             modifier = Modifier.size(52.dp),
                         ) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
@@ -358,6 +368,7 @@ fun CoachScreen(
                         onApply = { i, startNow -> vm.apply(um.m.id, i, startNow) },
                         onReview = { i, p -> reviewing = Triple(um.m.id, i, vm.draft(p)) },
                         onDismiss = { i -> vm.dismiss(um.m.id, i) },
+                        onReport = { reporting = um.m },
                     )
                     CoachRole.NOTICE -> NoticeBubble(um.m, onRetry = { vm.retry(um.m.id) }, onSettings = onSettings)
                 }
@@ -365,6 +376,17 @@ fun CoachScreen(
             if (s.redFlag) item { Banner(CoachSafety.EMERGENCY_TEXT, Tone.WARNING, Icons.Filled.Warning) }
             if (s.busy) item { Thinking() }
             item { Spacer(Modifier.height(4.dp)) }
+        }
+    }
+
+    reporting?.let { m ->
+        ReportReplyDialog(m, onDone = { msg -> scope.launch { snack.showSnackbar(msg) } }, onDismiss = { reporting = null })
+    }
+    consentFor?.let { text ->
+        s.status?.let { st ->
+            CoachConsentDialog(st.provider, photo = false,
+                onAgree = { vm.consent(st.provider); vm.send(text); input = ""; focus.clearFocus() },
+                onDismiss = { consentFor = null })
         }
     }
 
@@ -465,6 +487,7 @@ private fun CoachBubble(
     onApply: (Int, Boolean) -> Unit,
     onReview: (Int, ActivityProposal) -> Unit,
     onDismiss: (Int) -> Unit,
+    onReport: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
@@ -488,10 +511,17 @@ private fun CoachBubble(
             if (status != ProposalStatus.PENDING && ch is Checked.Rejected) SettledProposal(um.raw.getOrNull(i), status, unit)
             else ProposalCard(ch, status, exercises, unit, onApply = { startNow -> onApply(i, startNow) }, onReview = { p -> onReview(i, p) }, onDismiss = { onDismiss(i) })
         }
-        Muted(
-            listOfNotNull(um.m.model?.let { CoachModels.label(it) }, if (um.m.costUsd > 0) "≈ ${usd(um.m.costUsd)}" else null).joinToString(" · "),
-            style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 6.dp),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Muted(
+                listOfNotNull(um.m.model?.let { CoachModels.label(it) }, if (um.m.costUsd > 0) "≈ ${usd(um.m.costUsd)}" else null).joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 6.dp).weight(1f),
+            )
+            TextButton(onClick = onReport) {
+                Icon(Icons.Filled.Flag, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(4.dp))
+                Text("Report", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         }
     }
 }

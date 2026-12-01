@@ -14,9 +14,10 @@ captures/
 .externalNativeBuild/
 .cxx/
 
-# Signing keys (none in use today; keep them out if added later)
+# Signing: the upload keystore and its passwords never go into git
 *.jks
 *.keystore
+keystore.properties
 
 # OS clutter
 .DS_Store

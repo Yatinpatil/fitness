@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.ui.draw.clip
@@ -110,6 +112,14 @@ fun ProfileScreen(
     val (p, s) = vm.state.collectAsState().value
     val chart = com.fittrack.ui.theme.LocalChartColors.current
     val cs = MaterialTheme.colorScheme
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // Re-checked when the screen resumes, e.g. after coming back from Android's "Alarms & reminders" setting.
+    var exactAlarms by remember { mutableStateOf(true) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        exactAlarms = Build.VERSION.SDK_INT < 31 ||
+            context.getSystemService(android.app.AlarmManager::class.java).canScheduleExactAlarms()
+        onPauseOrDispose { }
+    }
     AppScaffold("Profile") { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp, 4.dp, 16.dp, 110.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -175,10 +185,29 @@ fun ProfileScreen(
                     SwitchRow("Haptics", "Buzz when a set is completed", s.haptics) { v -> vm.updateSettings { it.copy(haptics = v) } }
                     SwitchRow("Keep screen on", "During workouts", s.keepScreenOn) { v -> vm.updateSettings { it.copy(keepScreenOn = v) } }
                     SwitchRow("Rest timer alert", "Notify when rest ends, even with the screen off", s.restTimerAlerts) { v -> vm.updateSettings { it.copy(restTimerAlerts = v) } }
+                    if (s.restTimerAlerts && !exactAlarms) {
+                        Muted("Android may delay the alert by a minute or so. Allow exact alarms for an on-time alert.", style = MaterialTheme.typography.bodySmall)
+                        androidx.compose.material3.TextButton(onClick = {
+                            if (Build.VERSION.SDK_INT >= 31) {
+                                runCatching {
+                                    context.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                        android.net.Uri.parse("package:${context.packageName}")))
+                                }
+                            }
+                        }) { Text("Allow exact alarms") }
+                    }
                 }
             }
-            Muted("FitTrack 0.2 · personal build · all data stored on this device", style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.fillMaxWidth(), )
+            SettingsGroup("About") {
+                NavRow(Icons.Filled.Policy, "Privacy policy", "What stays on your phone and what the coach sends", chart.blue) {
+                    com.fittrack.ui.components.openPrivacyPolicy(context)
+                }
+                NavRow(Icons.Filled.Email, "Contact & feedback", com.fittrack.BuildConfig.SUPPORT_EMAIL, cs.primary) {
+                    com.fittrack.ui.components.emailSupport(context)
+                }
+            }
+            Muted("FitNiti ${com.fittrack.BuildConfig.VERSION_NAME} · your data is stored on this phone; the optional AI coach sends what you ask to the provider you pick",
+                style = MaterialTheme.typography.labelSmall, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -286,7 +315,7 @@ fun RemindersScreen(onBack: () -> Unit) {
     AppScaffold("Reminders", onBack = onBack) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (!canPost) {
-                Banner("Notifications are off for FitTrack. Tap to allow them.", Tone.WARNING, Icons.Filled.Notifications) {
+                Banner("Notifications are off for FitNiti. Tap to allow them.", Tone.WARNING, Icons.Filled.Notifications) {
                     if (Build.VERSION.SDK_INT >= 33) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     else context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
                 }
@@ -380,7 +409,7 @@ fun SafetyScreen(onBack: () -> Unit) {
             }
             AppCard {
                 Text("Not medical advice", style = MaterialTheme.typography.titleMedium)
-                Text("FitTrack is a personal fitness log. Check-in readiness is a simple wellness heuristic, not a clinical score, and the app doesn't diagnose, " +
+                Text("FitNiti is a personal fitness log. Check-in readiness is a simple wellness heuristic, not a clinical score, and the app doesn't diagnose, " +
                     "treat or interpret health readings.")
             }
         }

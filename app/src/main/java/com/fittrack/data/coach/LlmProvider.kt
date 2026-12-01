@@ -33,8 +33,9 @@ enum class LlmProvider(
         "Create one at platform.deepseek.com → API keys. Text only, so no photo estimates.", photos = false),
     XAI("xai", "xAI Grok", "https://api.x.ai/v1", "xai-…", "Create one at console.x.ai → API keys."),
     CUSTOM("custom", "Other (OpenAI-compatible)", "", "Optional",
-        "Any server with an OpenAI-style /chat/completions endpoint, such as Ollama or LM Studio on your computer " +
-            "(e.g. http://192.168.1.20:11434/v1), or a company gateway. Leave the key empty if the server doesn't need one.",
+        "Any server with an OpenAI-style /chat/completions endpoint over HTTPS, such as a company gateway, or Ollama or LM Studio " +
+            "behind HTTPS (e.g. https://my-pc.example.com/v1). A server running on this phone can use http://localhost. " +
+            "Leave the key empty if the server doesn't need one.",
         keyRequired = false);
 
     val openAiCompatible get() = this != ANTHROPIC

@@ -56,7 +56,12 @@ fun PhoneStepsSetting(enabled: Boolean, modifier: Modifier = Modifier) {
     var message by remember { mutableStateOf<String?>(null) }
     val enable = rememberPhoneStepsEnabler { message = it }
     val hasSensor = remember { c.phoneSteps.hasSensor() }
-    val permitted = c.phoneSteps.hasPermission()
+    var permitted by remember { mutableStateOf(c.phoneSteps.hasPermission()) }
+    // Re-checked on resume: the permission may change in the system dialog or Android settings.
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        permitted = c.phoneSteps.hasPermission()
+        onPauseOrDispose { }
+    }
     val today by remember { c.phoneSteps.todayFlow() }.collectAsState(initial = null)
 
     Column(modifier) {
@@ -64,7 +69,7 @@ fun PhoneStepsSetting(enabled: Boolean, modifier: Modifier = Modifier) {
             "Count steps with this phone",
             when {
                 !hasSensor -> "This phone has no step sensor. Health Connect or manual entry still work."
-                enabled && !permitted -> "Paused: FitTrack needs the Physical activity permission."
+                enabled && !permitted -> "Paused: FitNiti needs the Physical activity permission."
                 enabled -> "On" + (today?.let { ": ${Units.grouped(it.steps)} steps today" } ?: "") +
                     ". Counts while the phone is in your pocket or hand. A quiet notification stays while it counts."
                 else -> "Uses the phone's own step sensor, no other app needed. With Health Connect on too, the higher count is used."

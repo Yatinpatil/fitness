@@ -105,9 +105,10 @@ fun HealthConnectScreen(onBack: () -> Unit) {
 
     AppScaffold("Health Connect", onBack = onBack, snackbarHost = { SnackbarHost(snack) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Muted("Optional. FitTrack can read steps, distance, exercise sessions, weight, sleep, resting heart rate and active calories " +
+            Muted("Optional. FitNiti can read steps, distance, exercise sessions, weight, sleep, resting heart rate and active calories " +
                 "recorded by your phone or watch. Most watches (Samsung, Fitbit, Garmin, Mi, Amazfit and others) share through Health Connect. " +
-                "FitTrack never writes to Health Connect, and everything works without it.")
+                "FitNiti never writes to Health Connect, and everything works without it. If you use the AI coach, it can include these readings " +
+                "in what it sends to the provider you choose.")
             when {
                 vm.needsUpdate -> Banner("Health Connect needs an update from the Play Store.", Tone.WARNING) {
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.apps.healthdata")))
@@ -146,7 +147,7 @@ fun HealthConnectScreen(onBack: () -> Unit) {
                             style = MaterialTheme.typography.labelSmall,
                         )
                     }
-                    Muted("Imported data also stays in Health Connect. Removing it from FitTrack doesn't delete it there; manage that in Health Connect settings.",
+                    Muted("Imported data also stays in Health Connect. Removing it from FitNiti doesn't delete it there; manage that in Health Connect settings.",
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -154,7 +155,7 @@ fun HealthConnectScreen(onBack: () -> Unit) {
     }
 }
 
-/** Shown by Health Connect when the user asks why FitTrack wants access. Required for the permission flow. */
+/** Shown by Health Connect when the user asks why FitNiti wants access. Required for the permission flow. */
 class HealthRationaleActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -162,8 +163,11 @@ class HealthRationaleActivity : ComponentActivity() {
             FitTrackTheme {
                 androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.padding(24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Why FitTrack reads health data", style = MaterialTheme.typography.headlineSmall)
+                        Text("Why FitNiti reads health data", style = MaterialTheme.typography.headlineSmall)
                         Rationale()
+                        androidx.compose.material3.OutlinedButton(onClick = { com.fittrack.ui.components.openPrivacyPolicy(this@HealthRationaleActivity) }) {
+                            Text("Privacy policy")
+                        }
                         Button(onClick = { finish() }) { Text("Close") }
                     }
                 }
@@ -174,13 +178,15 @@ class HealthRationaleActivity : ComponentActivity() {
 
 @Composable
 private fun Rationale() {
-    Text("FitTrack is a personal training log. It reads:")
+    Text("FitNiti is a personal training log. It reads:")
     Text("• Steps and distance: to show daily movement and your step goal.")
     Text("• Exercise sessions: so walks, runs and rides recorded by your watch count toward active minutes.")
     Text("• Weight: to show your weight trend.")
     Text("• Sleep: for your sleep log and the daily check-in.")
     Text("• Resting heart rate: shown with your other measurements.")
     Text("• Active calories: shown as your device's estimate on the Activity tab.")
-    Text("Data is stored only on this device, is never sent anywhere, and nothing is written back to Health Connect. You can revoke access at any time.")
-    Banner("You can use FitTrack fully without Health Connect.", Tone.INFO, Icons.Filled.Favorite)
+    Text("These readings are stored on this phone and nothing is written back to Health Connect. FitNiti's developer never receives them. " +
+        "If you use the optional AI coach, a summary that can include these readings is sent to the AI provider you choose, only when you send a " +
+        "message or photo, and only after you agree. You can revoke access at any time in Health Connect.")
+    Banner("You can use FitNiti fully without Health Connect.", Tone.INFO, Icons.Filled.Favorite)
 }

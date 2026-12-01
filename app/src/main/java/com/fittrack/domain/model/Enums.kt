@@ -128,7 +128,7 @@ enum class DataSource(val label: String) {
     IMPORTED("Imported"),
     /** Proposed by the AI coach and confirmed by the user. */
     AI("Coach"),
-    /** Counted by FitTrack itself from the phone's step sensor. */
+    /** Counted by FitNiti itself from the phone's step sensor. */
     PHONE("This phone"),
 }
 

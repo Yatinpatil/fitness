@@ -11,11 +11,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
     <uses-feature android:name="android.hardware.sensor.stepcounter" android:required="false" />
-    <!-- Exact alarm only for the workout rest timer. USE_EXACT_ALARM is auto-granted (sideloaded personal app). -->
-    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
-    <uses-permission
-        android:name="android.permission.SCHEDULE_EXACT_ALARM"
-        android:maxSdkVersion="32" />
+    <!-- Exact alarm only for the workout rest timer, and only if the person allows "Alarms & reminders";
+         otherwise the timer falls back to a normal alarm (RestTimer.schedule). -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <!-- Health Connect (read-only, optional) -->
     <uses-permission android:name="android.permission.health.READ_STEPS" />
@@ -32,10 +30,13 @@
         <package android:name="com.google.android.apps.healthdata" />
     </queries>
 
-    <!-- allowBackup: Android Auto Backup copies app data to the user's Google account (free backup; privacy not a concern for this personal app). -->
+    <!-- Android Auto Backup copies app data to the person's own Google account. API keys and the step counter's
+         internal state are excluded (res/xml/data_extraction_rules.xml, res/xml/backup_rules.xml). -->
     <application
         android:name=".FitTrackApp"
         android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"

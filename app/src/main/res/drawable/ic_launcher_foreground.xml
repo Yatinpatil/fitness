@@ -7,7 +7,7 @@
     android:viewportHeight="108">
     <!-- progress arc -->
     <path
-        android:strokeColor="#4FD1C5"
+        android:strokeColor="#2EE58C"
         android:strokeWidth="4"
         android:strokeLineCap="round"
         android:fillColor="#00000000"

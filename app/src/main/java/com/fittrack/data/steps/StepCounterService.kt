@@ -26,7 +26,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 
 /**
- * Keeps the phone's step counter registered so FitTrack sees every step while you carry the phone.
+ * Keeps the phone's step counter registered so FitNiti sees every step while you carry the phone.
  *
  * Android stops sensor events to apps in the background, so counting runs as a foreground service (type "health")
  * with a quiet, minimised notification showing today's steps. The step counter is a low-power hardware sensor and

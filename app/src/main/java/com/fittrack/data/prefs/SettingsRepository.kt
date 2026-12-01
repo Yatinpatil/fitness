@@ -78,6 +78,8 @@ data class AppSettings(
     val coachProvider: String = "anthropic",
     /** Model, base URL and optional prices for each non-Anthropic provider, by provider id. */
     val coachEndpoints: Map<String, LlmEndpoint> = emptyMap(),
+    /** Providers the person agreed to send their data to (asked once per provider, before the first request). */
+    val coachConsents: Set<String> = emptySet(),
 
     /** Count steps with the phone's own step sensor (foreground service with a quiet notification). */
     val phoneStepsEnabled: Boolean = false,
