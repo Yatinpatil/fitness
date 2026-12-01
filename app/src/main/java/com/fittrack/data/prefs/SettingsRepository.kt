@@ -18,7 +18,9 @@ import java.time.LocalTime
 
 @Serializable
 data class AppSettings(
-    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themeMode: ThemeMode = ThemeMode.DARK,
+    /** Bumped when a UI update changes a default once for existing installs (1 = dark redesign). */
+    val uiRevision: Int = 1,
     val dynamicColor: Boolean = false,
     val haptics: Boolean = true,
     val keepScreenOn: Boolean = true,
@@ -95,6 +97,19 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun get(): AppSettings = settings.first()
+
+    /**
+     * One-time update for installs from before the dark redesign: they saved "System" as the old default, so move them
+     * to the new dark look once. Anything chosen afterwards sticks. Saved settings without the field read as revision 0.
+     */
+    suspend fun migrateUi() {
+        context.settingsStore.edit { prefs ->
+            val raw = prefs[key] ?: return@edit
+            if (raw.contains("\"uiRevision\"")) return@edit
+            val s = runCatching { AppJson.decodeFromString<AppSettings>(raw) }.getOrNull() ?: return@edit
+            prefs[key] = AppJson.encodeToString(s.copy(themeMode = if (s.themeMode == ThemeMode.SYSTEM) ThemeMode.DARK else s.themeMode, uiRevision = 1))
+        }
+    }
 
     suspend fun update(transform: (AppSettings) -> AppSettings) {
         context.settingsStore.edit { prefs ->

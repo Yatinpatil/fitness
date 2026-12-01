@@ -18,6 +18,14 @@ import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Timer
+import com.fittrack.ui.components.BarChart
+import com.fittrack.ui.components.ChartPoint
+import com.fittrack.ui.components.StatTile
+import com.fittrack.ui.components.heroBrush
+import com.fittrack.ui.theme.LocalChartColors
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SelfImprovement
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -113,7 +121,7 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
 
     val state: StateFlow<ActivityState> = combine(
         combine(c.profiles.profile, c.settings.settings) { p, s -> p to s },
-        combine(c.activity.steps(today, today), c.activity.activities(today.minusDays(13), today), c.workouts.completedInRange(today, today)) { st, a, w ->
+        combine(c.activity.steps(today.minusDays(6), today), c.activity.activities(today.minusDays(13), today), c.workouts.completedInRange(today, today)) { st, a, w ->
             Triple(st, a, ActivityMath.activeMinutesByDate(w, a.filter { it.date == today })[today] ?: 0)
         },
         combine(c.activity.water(today), c.nutrition.meals(today, today)) { w, m -> w to NutritionMath.day(today, m) },
@@ -173,28 +181,55 @@ fun ActivityScreen(
     ) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                AppCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        LabeledValue("steps today", resolved?.steps?.let { Units.grouped(it) } ?: "–", Modifier.weight(1f))
-                        LabeledValue("active minutes", "${s.activeMinutesToday}", Modifier.weight(1f))
+                AppCard(brush = heroBrush()) {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Column(Modifier.weight(1f)) {
+                            Text(resolved?.steps?.let { Units.grouped(it) } ?: "0", style = MaterialTheme.typography.displayMedium)
+                            Muted("Steps today", style = MaterialTheme.typography.labelLarge)
+                        }
+                        Text("/ ${Units.grouped(p.stepGoal)}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                         if (s.settings.healthConnectEnabled) IconButton(onClick = vm::sync) { Icon(Icons.Filled.Refresh, "Sync Health Connect") }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    ProgressLine("Step goal", (resolved?.steps ?: 0) / p.stepGoal.coerceAtLeast(1).toFloat(), Units.grouped(p.stepGoal))
+                    Spacer(Modifier.height(10.dp))
+                    ProgressLine("Step goal", (resolved?.steps ?: 0) / p.stepGoal.coerceAtLeast(1).toFloat(),
+                        "${((resolved?.steps ?: 0) * 100 / p.stepGoal.coerceAtLeast(1)).coerceAtMost(999)}%")
+                    Spacer(Modifier.height(16.dp))
+                    val byDay = ActivityMath.resolvedSteps(s.steps)
+                    val days = (6 downTo 0).map { today.minusDays(it.toLong()) }
+                    BarChart(
+                        days.map { d ->
+                            val st = byDay[d]?.steps
+                            ChartPoint(d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()),
+                                (st ?: 0).toFloat(), if (st == null) "no steps logged" else "${Units.grouped(st)} steps")
+                        },
+                        goal = p.stepGoal.toFloat(), goalLabel = "Goal", height = 150.dp,
+                        yFormat = { Units.grouped(it.toInt()) },
+                    )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Muted(
                             when (resolved?.source) {
-                                DataSource.HEALTH_CONNECT -> "Source: Health Connect (sensor)"
-                                DataSource.MANUAL -> "Source: entered by you"
-                                else -> "No step data yet"
+                                DataSource.HEALTH_CONNECT -> "Today from Health Connect (sensor)"
+                                DataSource.MANUAL -> "Today entered by you"
+                                else -> "No steps logged today"
                             }, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = { stepsOpen = true }) { Text(if (s.steps.any { it.source == DataSource.MANUAL }) "Edit manual" else "Enter manually") }
+                        TextButton(onClick = { stepsOpen = true }) {
+                            Text(if (s.steps.any { it.date == today && it.source == DataSource.MANUAL }) "Edit manual" else "Enter manually")
+                        }
                     }
-                    resolved?.distanceM?.let { Muted("Distance ${Units.formatDistance(it, p.unitSystem)}", style = MaterialTheme.typography.labelSmall) }
+                }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val chart = LocalChartColors.current
+                    StatTile(Icons.Filled.Place, resolved?.distanceM?.let { Units.formatDistance(it, p.unitSystem) } ?: "–", "Distance", chart.blue, Modifier.weight(1f))
+                    StatTile(Icons.Filled.Timer, "${s.activeMinutesToday} min", "Active time", chart.amber, Modifier.weight(1f))
                     resolved?.activeKcal?.takeIf { it > 0 }?.let {
-                        Muted("Active calories ≈ ${Units.grouped(it.toInt())} kcal (your device's estimate via Health Connect)", style = MaterialTheme.typography.labelSmall)
+                        StatTile(Icons.Filled.LocalFireDepartment, Units.grouped(it.toInt()), "Active kcal*", chart.violet, Modifier.weight(1f))
                     }
+                }
+                if ((resolved?.activeKcal ?: 0.0) > 0) {
+                    Muted("*Your device's estimate via Health Connect.", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp))
                 }
             }
             item { MovementCard(s, breakSeed, onTakeBreak = { breakSeed = (breakSeed + 1).coerceAtLeast(LocalTime.now().minute) },
@@ -291,7 +326,7 @@ fun ActivityScreen(
     }
     if (logOpen) LogActivityDialog(p.unitSystem, onSave = vm::save, onDismiss = { logOpen = false })
     editing?.let { a -> LogActivityDialog(p.unitSystem, existing = a, onSave = vm::save, onDismiss = { editing = null }) }
-    if (stepsOpen) ValueDialog("Steps today", "Steps", s.steps.firstOrNull { it.source == DataSource.MANUAL }?.steps?.toString() ?: "",
+    if (stepsOpen) ValueDialog("Steps today", "Steps", s.steps.firstOrNull { it.date == today && it.source == DataSource.MANUAL }?.steps?.toString() ?: "",
         decimal = false, help = "Health Connect data, when available, is shown instead of manual entries.",
         onSave = { vm.setSteps(it.toInt()) }, onDismiss = { stepsOpen = false })
     if (waterOpen) ValueDialog("Add water", "Amount", suffix = "ml", decimal = false, onSave = { vm.addWater(it.toInt()) }, onDismiss = { waterOpen = false })

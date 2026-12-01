@@ -56,6 +56,7 @@ import com.fittrack.domain.nutrition.DayNutrition
 import com.fittrack.domain.nutrition.MealWithItems
 import com.fittrack.domain.nutrition.NutritionMath
 import com.fittrack.ui.components.AppScaffold
+import com.fittrack.ui.components.DateStrip
 import com.fittrack.ui.components.Muted
 import com.fittrack.ui.components.SectionTitle
 import com.fittrack.ui.navigation.appViewModel
@@ -147,13 +148,7 @@ fun NutritionScreen(
         p ?: return@AppScaffold
         LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { vm.setDate(s.date.minusDays(1)) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous day") }
-                    Text(dateLabel(s.date), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { vm.setDate(s.date.plusDays(1)) }, enabled = s.date.isBefore(today)) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next day")
-                    }
-                }
+                DateStrip((20 downTo 0).map { today.minusDays(it.toLong()) }, s.date, vm::setDate)
             }
             item {
                 DayTotalsCard(s.week.firstOrNull() ?: NutritionMath.day(s.date, emptyList()), p,
@@ -161,9 +156,9 @@ fun NutritionScreen(
             }
             items(s.meals, key = { it.meal.id }) { m -> MealCard(m) { onMeal(m.meal.id, null, null) } }
             item {
-                FilledTonalButton(onClick = { onPhoto(s.date) }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Filled.PhotoCamera, null); Spacer(Modifier.width(8.dp)); Text("Snap a meal: estimate from a photo")
-                }
+                com.fittrack.ui.components.BigButton("Snap a meal photo", { onPhoto(s.date) }, icon = Icons.Filled.PhotoCamera)
+                Muted("Calories, protein, carbs and fat from one picture", style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp), )
             }
             item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

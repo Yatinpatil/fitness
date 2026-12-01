@@ -1,7 +1,20 @@
 package com.fittrack.ui.navigation
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.FitnessCenter
@@ -71,6 +84,36 @@ private val tabs = listOf(
     Tab(Routes.PROFILE, "Profile", Icons.Filled.Person),
 )
 
+/** Floating rounded bar; the current tab is a filled pill. */
+@Composable
+private fun FloatingNavBar(current: String?, onSelect: (String) -> Unit) {
+    val cs = androidx.compose.material3.MaterialTheme.colorScheme
+    androidx.compose.material3.Surface(
+        color = cs.surfaceContainerHigh,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(30.dp),
+        shadowElevation = 10.dp,
+        modifier = Modifier.navigationBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp).fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            tabs.forEach { t ->
+                val on = current == t.route
+                Column(
+                    Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+                        .background(if (on) cs.primary else androidx.compose.ui.graphics.Color.Transparent)
+                        .clickable { onSelect(t.route) }
+                        .padding(vertical = 8.dp)
+                        .semantics(mergeDescendants = true) { selected = on },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(t.icon, contentDescription = null, tint = if (on) cs.onPrimary else cs.onSurfaceVariant, modifier = Modifier.size(22.dp))
+                    Text(t.label, style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+                        color = if (on) cs.onPrimary else cs.onSurfaceVariant, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
 private fun NavHostController.tab(route: String) = navigate(route) {
     popUpTo(Routes.HOME) { saveState = true }
     launchSingleTop = true
@@ -95,18 +138,10 @@ fun AppNavHost(startDestination: String, routeRequests: MutableStateFlow<String?
     Scaffold(
         bottomBar = {
             if (current in Routes.topLevel) {
-                NavigationBar {
-                    tabs.forEach { t ->
-                        NavigationBarItem(
-                            selected = current == t.route,
-                            onClick = { if (current != t.route) nav.tab(t.route) },
-                            icon = { Icon(t.icon, contentDescription = null) },
-                            label = { Text(t.label) },
-                        )
-                    }
-                }
+                FloatingNavBar(current) { route -> if (current != route) nav.tab(route) }
             }
         },
+        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
     ) { pad ->
         NavHost(nav, startDestination, Modifier.padding(pad).consumeWindowInsets(pad)) {
             composable(Routes.ONBOARDING) {
@@ -122,6 +157,8 @@ fun AppNavHost(startDestination: String, routeRequests: MutableStateFlow<String?
                     onLogMeal = { nav.navigate(Routes.meal()) },
                     onPhotoMeal = { nav.navigate(Routes.photoMeal()) },
                     onFood = { nav.navigate(Routes.nutrition()) },
+                    onActivity = { nav.tab(Routes.ACTIVITY) },
+                    onSleep = { nav.navigate(Routes.SLEEP) },
                 )
             }
             composable(Routes.TRAIN) {

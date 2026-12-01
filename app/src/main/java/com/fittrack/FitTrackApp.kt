@@ -52,6 +52,7 @@ class FitTrackApp : Application() {
         container = AppContainer(this)
         Notifications.createChannels(this)
         container.appScope.launch {
+            runCatching { container.settings.migrateUi() }
             container.catalog.ensureSeeded()
             container.nutrition.ensureSeeded()
             runCatching { container.nutrition.cleanupPhotos() }

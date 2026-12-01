@@ -6,6 +6,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.Grain
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -181,8 +186,11 @@ fun PhotoMealScreen(
                     }
                 }
             } else {
-                Image(preview.asImageBitmap(), "Meal photo", contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth().height(240.dp).clip(RoundedCornerShape(16.dp)))
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(260.dp)) {
+                    Image(preview.asImageBitmap(), "Meal photo", contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(24.dp)))
+                    ScanFrame(MaterialTheme.colorScheme.tertiary, Modifier.fillMaxWidth().height(260.dp))
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = { takePhoto() }, enabled = !s.busy) { Text("Retake") }
                     TextButton(onClick = pickPhoto, enabled = !s.busy) { Text("Choose another") }
@@ -215,19 +223,56 @@ fun PhotoMealScreen(
     }
 }
 
+/** Corner brackets over the photo, like a camera's focus frame. */
+@Composable
+private fun ScanFrame(color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
+    androidx.compose.foundation.Canvas(modifier) {
+        val inset = 18.dp.toPx()
+        val len = 34.dp.toPx()
+        val w = 3.dp.toPx()
+        val l = inset; val t = inset; val r = size.width - inset; val b = size.height - inset
+        listOf(
+            Triple(androidx.compose.ui.geometry.Offset(l, t), 1f, 1f), Triple(androidx.compose.ui.geometry.Offset(r, t), -1f, 1f),
+            Triple(androidx.compose.ui.geometry.Offset(l, b), 1f, -1f), Triple(androidx.compose.ui.geometry.Offset(r, b), -1f, -1f),
+        ).forEach { (o, dx, dy) ->
+            drawLine(color, o, o.copy(x = o.x + dx * len), strokeWidth = w, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(color, o, o.copy(y = o.y + dy * len), strokeWidth = w, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+private fun NutrientTile(icon: androidx.compose.ui.graphics.vector.ImageVector, value: String, label: String,
+                         tint: androidx.compose.ui.graphics.Color, modifier: Modifier) {
+    Column(
+        modifier.clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.height(6.dp))
+        Text(value, style = MaterialTheme.typography.titleMedium)
+        Muted(label, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
 @Composable
 private fun EstimateCard(r: PhotoEstimate, cost: Double?, attach: Boolean, onReview: () -> Unit) {
     val t = r.totals
-    AppCard {
+    val chart = com.fittrack.ui.theme.LocalChartColors.current
+    AppCard(brush = com.fittrack.ui.components.heroBrush()) {
+        Text("New meal", style = MaterialTheme.typography.titleMedium)
         if (r.description.isNotBlank()) Muted(r.description, style = MaterialTheme.typography.bodySmall)
-        Spacer(Modifier.height(6.dp))
-        Text("≈ ${Units.grouped(t.kcal.roundToInt())} kcal", style = MaterialTheme.typography.headlineSmall)
-        Muted("Likely ${Units.grouped(r.kcalLow)}–${Units.grouped(r.kcalHigh)} kcal", style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.height(8.dp))
-        StatRow(listOf(
-            "protein" to "${Units.num(t.proteinG, 0)} g", "carbs" to "${Units.num(t.carbsG, 0)} g",
-            "fat" to "${Units.num(t.fatG, 0)} g", "fiber" to (t.fiberG?.let { "${Units.num(it, 0)} g" } ?: "–"),
-        ))
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            NutrientTile(androidx.compose.material.icons.Icons.Filled.LocalFireDepartment, Units.grouped(t.kcal.roundToInt()), "Calories",
+                MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
+            NutrientTile(androidx.compose.material.icons.Icons.Filled.FitnessCenter, Units.num(t.proteinG, 0), "Protein", chart.violet, Modifier.weight(1f))
+            NutrientTile(androidx.compose.material.icons.Icons.Filled.Opacity, Units.num(t.fatG, 0), "Fat", chart.amber, Modifier.weight(1f))
+            NutrientTile(androidx.compose.material.icons.Icons.Filled.Grain, Units.num(t.carbsG, 0), "Carbs", chart.green, Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("Likely ${Units.grouped(r.kcalLow)}–${Units.grouped(r.kcalHigh)} kcal", style = MaterialTheme.typography.titleSmall)
+        Muted("Protein, fat and carbs in grams" + (t.fiberG?.let { " · fiber ${Units.num(it, 0)} g" } ?: ""), style = MaterialTheme.typography.labelSmall)
     }
     AppCard {
         Text("What it saw", style = MaterialTheme.typography.titleMedium)
@@ -239,7 +284,11 @@ private fun EstimateCard(r: PhotoEstimate, cost: Double?, attach: Boolean, onRev
                         if (i.foodId != null) " · food list" else " · photo estimate", style = MaterialTheme.typography.bodySmall)
                 }
                 val conf = Confidence.parse(i.photoConfidence)
-                Tag("${conf.label} confidence")
+                com.fittrack.ui.components.Pill("${conf.label} confidence", when (conf) {
+                    Confidence.HIGH -> com.fittrack.ui.components.Tone.POSITIVE
+                    Confidence.MEDIUM -> com.fittrack.ui.components.Tone.INFO
+                    Confidence.LOW -> com.fittrack.ui.components.Tone.WARNING
+                })
             }
         }
         if (r.uncertainty.isNotBlank()) {
@@ -256,8 +305,6 @@ private fun EstimateCard(r: PhotoEstimate, cost: Double?, attach: Boolean, onRev
     }
     Muted("Estimates from a photo are rough, especially for oil, ghee and portion size. Check the amounts on the next screen; you can change any of them.",
         style = MaterialTheme.typography.labelSmall)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = onReview) { Text(if (attach) "Add to meal" else "Review & save") }
-    }
+    com.fittrack.ui.components.BigButton(if (attach) "Add to meal" else "Review & save", onReview)
     cost?.let { Muted("This estimate cost about $" + String.format(Locale.US, "%.3f", it) + ".", style = MaterialTheme.typography.labelSmall) }
 }

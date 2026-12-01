@@ -1,5 +1,18 @@
 package com.fittrack.ui.workout
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.fittrack.ui.components.BigButton
+import com.fittrack.ui.components.IconBubble
+import com.fittrack.ui.components.ProgressRing
+import com.fittrack.ui.components.heroBrush
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -304,6 +317,7 @@ fun ActiveWorkoutScreen(
     var swapFor by remember { mutableStateOf<SessionExerciseEntity?>(null) }
     var discomfortFor by remember { mutableStateOf<SessionExerciseEntity?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val list = rememberLazyListState()
 
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(500) } }
     LaunchedEffect(pickedExerciseId) { pickedExerciseId?.let { vm.addExercise(it); onPickedConsumed() } }
@@ -322,6 +336,7 @@ fun ActiveWorkoutScreen(
     val nowInstant = Instant.ofEpochMilli(now)
     val elapsed = detail.elapsed(nowInstant)
     val restLeft = session.restEndsAt?.let { Duration.between(nowInstant, it).seconds }?.takeIf { it > 0 }
+    val nowVisible by remember { derivedStateOf { list.firstVisibleItemIndex == 0 } }
 
     Scaffold(
         topBar = {
@@ -351,17 +366,45 @@ fun ActiveWorkoutScreen(
         },
         bottomBar = {
             Column(Modifier.navigationBarsPadding()) {
-                if (restLeft != null && !paused) RestBar(restLeft, session.restTotalSec ?: restLeft.toInt(), vm::adjustRest, vm::skipRest)
+                // The big rest ring lives in the "Now" card; once that card scrolls away, a compact bar takes over.
+                if (restLeft != null && !paused && !nowVisible) RestBar(restLeft, session.restTotalSec ?: restLeft.toInt(), vm::adjustRest, vm::skipRest)
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(onClick = onAddExercise, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Filled.Add, contentDescription = null); Spacer(Modifier.width(4.dp)); Text("Exercise")
-                    }
-                    Button(onClick = { finishOpen = true }, modifier = Modifier.weight(1f)) { Text("Finish") }
+                    BigButton("Exercise", onAddExercise, Modifier.weight(1f), icon = Icons.Filled.Add, secondary = true)
+                    BigButton("Finish", { finishOpen = true }, Modifier.weight(1f), icon = Icons.Filled.Flag)
                 }
             }
         },
+        containerColor = MaterialTheme.colorScheme.background,
     ) { pad ->
-        LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(pad), state = list, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item(key = "now") {
+                val ordered = detail.exercises.sortedBy { it.orderIndex }
+                val nextSe = ordered.firstOrNull { se -> detail.setsFor(se.id).any { !it.completed } }
+                if (nextSe != null) {
+                    val sets = detail.setsFor(nextSe.id)
+                    val set = sets.first { !it.completed }
+                    NowCard(
+                        ex = s.exercises[nextSe.exerciseId], se = nextSe, set = set, setIndex = sets.indexOf(set), setCount = sets.size, unit = unit,
+                        restLeft = restLeft.takeIf { !paused }, restTotal = session.restTotalSec ?: (restLeft?.toInt() ?: 0),
+                        onComplete = {
+                            if (s.settings.haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            vm.toggleSet(set)
+                        },
+                        onAdjust = vm::adjustRest, onSkip = vm::skipRest,
+                    )
+                } else if (detail.exercises.isNotEmpty()) {
+                    AppCard(brush = heroBrush()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconBubble(Icons.Filled.Check, MaterialTheme.colorScheme.primary, size = 48.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("All sets done", style = MaterialTheme.typography.titleMedium)
+                                Muted("Add an exercise or finish the workout.", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
             if (paused) item { Banner("Paused. Timer stopped. Tap ▶ to resume.", Tone.INFO) }
             if (s.readinessLow) item {
                 Banner("Today's check-in was low. Keep it light; finishing early is a fine choice.", Tone.WARNING)
@@ -436,21 +479,93 @@ private fun WarmupCard(lines: List<String>, done: Boolean, onDone: (Boolean) -> 
     }
 }
 
+/**
+ * The focus card at the top of a live workout: the next set to do, as tiles, with one big button to complete it.
+ * While resting it turns into a countdown ring.
+ */
+@Composable
+private fun NowCard(
+    ex: ExerciseEntity?, se: SessionExerciseEntity, set: SetLogEntity, setIndex: Int, setCount: Int, unit: UnitSystem,
+    restLeft: Long?, restTotal: Int, onComplete: () -> Unit, onAdjust: (Int) -> Unit, onSkip: () -> Unit,
+) {
+    val logType = ex?.logType ?: LogType.WEIGHT_REPS
+    val setLabel = if (set.type == SetType.WARMUP) "Warm-up" else "${setIndex + 1}/$setCount"
+    AppCard(brush = heroBrush()) {
+        if (restLeft != null) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Muted("Rest", style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(8.dp))
+                ProgressRing(if (restTotal > 0) restLeft.toFloat() / restTotal else 0f, size = 180.dp, stroke = 12.dp,
+                    modifier = Modifier.semantics { contentDescription = "Rest, ${restLeft} seconds left" }) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(Units.clock(restLeft), style = MaterialTheme.typography.displaySmall)
+                        Muted("of ${Units.clock(restTotal.toLong())}", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Muted("Up next: ${ex?.name ?: se.exerciseId} · set $setLabel", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton("−15s") { onAdjust(-15) }
+                    PillButton("+15s") { onAdjust(15) }
+                    PillButton("Skip rest") { onSkip() }
+                }
+            }
+        } else {
+            Muted("Now", style = MaterialTheme.typography.labelLarge)
+            Text(ex?.name ?: se.exerciseId, style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NowTile("Set", setLabel, Modifier.weight(1f))
+                if (logType == LogType.WEIGHT_REPS || logType == LogType.WEIGHT_TIME) {
+                    NowTile(Units.weightUnit(unit).replaceFirstChar { it.uppercase() },
+                        set.weightKg?.let { Units.formatWeight(it, unit, withUnit = false) } ?: "–", Modifier.weight(1f))
+                }
+                if (logType == LogType.WEIGHT_REPS || logType == LogType.REPS) {
+                    NowTile("Reps", set.reps?.toString() ?: if (se.repMax > se.repMin) "${se.repMin}–${se.repMax}" else "${se.repMin}", Modifier.weight(1f))
+                }
+                if (logType == LogType.TIME || logType == LogType.WEIGHT_TIME || logType == LogType.DISTANCE_TIME) {
+                    NowTile("Time", (set.durationSec ?: se.durationSec)?.let { Units.shortDuration(it) } ?: "–", Modifier.weight(1f))
+                }
+                NowTile("Rest", Units.clock(se.restSec.toLong()), Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(14.dp))
+            BigButton("Complete set", onComplete, icon = Icons.Filled.Check)
+            Muted("Change the numbers in the set rows below first if you did something different.",
+                style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 6.dp))
+        }
+    }
+}
+
+@Composable
+private fun NowTile(label: String, value: String, modifier: Modifier) {
+    Column(
+        modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(value, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+        Muted(label, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun PillButton(text: String, onClick: () -> Unit) {
+    FilledTonalButton(onClick = onClick, shape = CircleShape,
+        colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) { Text(text) }
+}
+
 @Composable
 private fun RestBar(left: Long, total: Int, onAdjust: (Int) -> Unit, onSkip: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Rest", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                Spacer(Modifier.width(12.dp))
-                Text(Units.clock(left), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.weight(1f))
-                TextButton(onClick = { onAdjust(-15) }) { Text("−15s") }
-                TextButton(onClick = { onAdjust(15) }) { Text("+15s") }
-                TextButton(onClick = onSkip) { Text("Skip") }
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            ProgressRing(if (total > 0) left.toFloat() / total else 0f, size = 40.dp, stroke = 5.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Muted("Rest", style = MaterialTheme.typography.labelSmall)
+                Text(Units.clock(left), style = MaterialTheme.typography.titleLarge)
             }
-            LinearProgressIndicator(progress = { if (total > 0) left.toFloat() / total else 0f }, modifier = Modifier.fillMaxWidth(),
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest, drawStopIndicator = {})
+            TextButton(onClick = { onAdjust(-15) }) { Text("−15s") }
+            TextButton(onClick = { onAdjust(15) }) { Text("+15s") }
+            TextButton(onClick = onSkip) { Text("Skip") }
         }
     }
 }
@@ -623,6 +738,7 @@ private fun CellField(value: String, onChange: (String) -> Unit, decimal: Boolea
         singleLine = true,
         textStyle = MaterialTheme.typography.titleMedium.copy(textAlign = TextAlign.Center),
         keyboardOptions = KeyboardOptions(keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Number),
+        shape = RoundedCornerShape(14.dp),
         modifier = modifier.padding(horizontal = 4.dp),
     )
 }

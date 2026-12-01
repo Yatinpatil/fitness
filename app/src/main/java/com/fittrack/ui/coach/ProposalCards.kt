@@ -1,8 +1,15 @@
 package com.fittrack.ui.coach
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import com.fittrack.ui.components.BigButton
+import com.fittrack.ui.components.IconBubble
+import com.fittrack.ui.components.Pill
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -18,8 +25,6 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.WaterDrop
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -76,33 +81,47 @@ fun ProposalCard(
         is Checked.Ok -> AppCard {
             val p = checked.proposal
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon(p), null, tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(10.dp))
+                IconBubble(icon(p), MaterialTheme.colorScheme.primary, size = 44.dp)
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(title(p, unit), style = MaterialTheme.typography.titleSmall)
                     subtitle(p, unit)?.let { Muted(it, style = MaterialTheme.typography.bodySmall) }
                 }
+                Spacer(Modifier.width(8.dp))
+                Pill(kind(p))
             }
             if (p is WorkoutProposal) {
-                Spacer(Modifier.height(6.dp))
-                p.items.forEach { item ->
+                Spacer(Modifier.height(10.dp))
+                p.items.forEachIndexed { n, item ->
                     val e = exercises[item.exerciseId]
-                    Text(
-                        "${e?.name ?: item.exerciseId} · ${prescription(item.sets, item.repMin, item.repMax, item.durationSec, e?.logType, e?.unilateral == true)} · rest ${Units.shortDuration(item.restSec)}",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(26.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+                            Text("${n + 1}", style = MaterialTheme.typography.labelMedium)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(e?.name ?: item.exerciseId, style = MaterialTheme.typography.bodyMedium)
+                            Muted("${prescription(item.sets, item.repMin, item.repMax, item.durationSec, e?.logType, e?.unilateral == true)} · rest ${Units.shortDuration(item.restSec)}",
+                                style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                 }
             }
             if (p is MealProposal) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 p.items.forEach { item ->
-                    Text("${item.name} · ${NutritionMath.quantityLabel(item.quantity, item.unit)} · ${item.kcal.roundToInt()} kcal",
-                        style = MaterialTheme.typography.bodySmall)
+                    Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(item.name, style = MaterialTheme.typography.bodyMedium)
+                            Muted(NutritionMath.quantityLabel(item.quantity, item.unit), style = MaterialTheme.typography.labelSmall)
+                        }
+                        Text("${item.kcal.roundToInt()} kcal", style = MaterialTheme.typography.labelLarge)
+                    }
                 }
                 Muted("App estimate; you can adjust amounts after logging.", style = MaterialTheme.typography.labelSmall)
             }
             if (p.why.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 Muted(p.why, style = MaterialTheme.typography.bodySmall)
             }
             checked.notes.forEach { n ->
@@ -112,7 +131,7 @@ fun ProposalCard(
                     Muted(n, style = MaterialTheme.typography.labelSmall)
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(12.dp))
             when (status) {
                 ProposalStatus.APPLIED -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
@@ -120,23 +139,33 @@ fun ProposalCard(
                     Text("Done", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 }
                 ProposalStatus.DISMISSED -> Muted("Not applied", style = MaterialTheme.typography.labelMedium)
-                ProposalStatus.PENDING -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ProposalStatus.PENDING -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     when (p) {
-                        is WorkoutProposal -> {
-                            Button(onClick = { onApply(false) }) { Text("Add to plan") }
-                            if (p.date == LocalDate.now()) FilledTonalButton(onClick = { onApply(true) }) { Text("Start now") }
-                        }
-                        is ActivityProposal -> Button(onClick = { onReview(p) }) { Text("Review & save") }
-                        is WaterProposal, is WeightProposal -> Button(onClick = { onApply(false) }) { Text("Log it") }
-                        is MoveProposal -> Button(onClick = { onApply(false) }) { Text("Move it") }
-                        is TargetsProposal -> Button(onClick = { onApply(false) }) { Text("Update targets") }
-                        is MealProposal -> Button(onClick = { onApply(false) }) { Text("Log meal") }
+                        is WorkoutProposal -> BigButton("Add to plan", { onApply(false) })
+                        is ActivityProposal -> BigButton("Review & save", { onReview(p) })
+                        is WaterProposal, is WeightProposal -> BigButton("Log it", { onApply(false) })
+                        is MoveProposal -> BigButton("Move it", { onApply(false) })
+                        is TargetsProposal -> BigButton("Update targets", { onApply(false) })
+                        is MealProposal -> BigButton("Log meal", { onApply(false) })
                     }
-                    TextButton(onClick = onDismiss) { Text("Not now") }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                        if (p is WorkoutProposal && p.date == LocalDate.now()) TextButton(onClick = { onApply(true) }) { Text("Start now") }
+                        TextButton(onClick = onDismiss) { Text("Not now", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
                 }
             }
         }
     }
+}
+
+private fun kind(p: Proposal): String = when (p) {
+    is WorkoutProposal -> "Workout"
+    is ActivityProposal -> "Activity"
+    is WaterProposal -> "Water"
+    is WeightProposal -> "Weight"
+    is MoveProposal -> "Schedule"
+    is TargetsProposal -> "Targets"
+    is MealProposal -> "Meal"
 }
 
 /** An applied or declined suggestion, described from what the coach proposed. */

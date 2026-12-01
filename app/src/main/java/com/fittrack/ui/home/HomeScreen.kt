@@ -1,6 +1,30 @@
 package com.fittrack.ui.home
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.SelfImprovement
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import com.fittrack.ui.components.BigButton
+import com.fittrack.ui.components.IconBubble
+import com.fittrack.ui.components.ProgressRing
+import com.fittrack.ui.components.SectionTitle
+import com.fittrack.ui.components.StatTile
+import com.fittrack.ui.components.heroBrush
+import com.fittrack.ui.theme.LocalChartColors
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -124,6 +148,8 @@ data class HomeState(
     val waterMl: Int = 0,
     val food: DayNutrition? = null,
     val sedentary: Sedentary? = null,
+    /** Last night, from the sleep log or the check-in. */
+    val sleepMinutes: Int? = null,
     val habits: List<HabitEntity> = emptyList(),
     val habitLogs: List<HabitLogEntity> = emptyList(),
     val insight: Insight? = null,
@@ -156,7 +182,11 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         )
     }
 
-    private val habitFlow = combine(c.activity.habits, c.activity.habitLogs(today, today), c.activity.checkIn(today)) { h, l, ci -> Triple(h, l, ci) }
+    private val habitFlow = combine(c.activity.habits, c.activity.habitLogs(today, today), c.activity.checkIn(today), c.activity.sleep(today, today)) { h, l, ci, sl ->
+        lastNight = com.fittrack.domain.sleep.SleepMath.nights(sl)[today]?.durationMin
+        Triple(h, l, ci)
+    }
+    @Volatile private var lastNight: Int? = null
 
     val state: StateFlow<HomeState> = combine(
         c.profiles.profile, c.settings.settings, planFlow, activityFlow,
@@ -172,6 +202,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             active = active, checkIn = ci, readiness = ReadinessEngine.evaluate(ci),
             steps = steps, activeMinutes = activeMin, waterMl = water, food = food,
             sedentary = sedentary(steps, lastMoved, s),
+            sleepMinutes = lastNight ?: ci?.sleepHours?.let { (it * 60).toInt() },
             habits = habits.filter { today.dayOfWeek.value in it.days }, habitLogs = logs,
             insight = insight(p, history, exMap, steps, todays, s.dismissedInsightKey),
             exercises = exMap,
@@ -253,6 +284,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     fun dismissInsight(key: String) = viewModelScope.launch { c.settings.update { it.copy(dismissedInsightKey = key) } }
 }
 
+
 @Composable
 fun HomeScreen(
     onOpenPlanned: (String) -> Unit,
@@ -263,6 +295,8 @@ fun HomeScreen(
     onLogMeal: () -> Unit,
     onPhotoMeal: () -> Unit,
     onFood: () -> Unit,
+    onActivity: () -> Unit,
+    onSleep: () -> Unit,
 ) {
     var mealChoice by remember { mutableStateOf(false) }
     val vm = appViewModel { HomeViewModel(it) }
@@ -278,19 +312,25 @@ fun HomeScreen(
     LaunchedEffect(Unit) { vm.messages.collect { scope.launch { snack.showSnackbar(it) } } }
     val p = s.profile
     val today = LocalDate.now()
+    val chart = LocalChartColors.current
 
-    Scaffold(snackbarHost = { SnackbarHost(snack) }) { pad ->
+    Scaffold(snackbarHost = { SnackbarHost(snack) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
         if (!s.loaded || p == null) return@Scaffold
-        LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
                 val hour = LocalTime.now().hour
                 val greet = when { hour < 12 -> "Good morning"; hour < 17 -> "Good afternoon"; else -> "Good evening" }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(greet + (p.displayName?.let { ", $it" } ?: ""), style = MaterialTheme.typography.headlineSmall)
-                        Muted(today.format(DateTimeFormatter.ofPattern("EEEE d MMMM")))
+                        Muted(greet + (p.displayName?.let { ", $it" } ?: "") + "!", style = MaterialTheme.typography.bodyLarge)
+                        Text("Let's stay on track 💪", style = MaterialTheme.typography.headlineSmall)
+                        Muted(today.format(DateTimeFormatter.ofPattern("EEEE d MMMM")), style = MaterialTheme.typography.labelMedium)
                     }
-                    FilledTonalIconButton(onClick = { onCoach(null, CoachTask.ANSWER) }) { Icon(Icons.Filled.AutoAwesome, "Ask the coach") }
+                    FilledIconButton(
+                        onClick = { onCoach(null, CoachTask.ANSWER) }, modifier = Modifier.size(52.dp),
+                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer),
+                    ) { Icon(Icons.Filled.AutoAwesome, "Ask the coach") }
                 }
             }
             s.active?.let { a ->
@@ -309,15 +349,24 @@ fun HomeScreen(
                     }
                 }
             }
+            item { DailyRingCard(s, p, onOpen = onActivity, onEnterSteps = { stepsOpen = true }, onFood = onFood) }
             // Today's plan
             if (s.today.isEmpty()) {
                 item {
-                    AppCard {
-                        Text("Rest day", style = MaterialTheme.typography.titleLarge)
-                        Muted("Recovery is part of training. A walk or some mobility is a nice option if you feel like moving.")
-                        Spacer(Modifier.height(10.dp))
+                    AppCard(brush = heroBrush()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Muted("Today", style = MaterialTheme.typography.labelLarge)
+                                Text("Rest day", style = MaterialTheme.typography.headlineSmall)
+                                Muted("Recovery is part of training. A walk or some mobility is a nice option if you feel like moving.",
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            GlowIcon(Icons.Filled.SelfImprovement, MaterialTheme.colorScheme.secondary)
+                        }
+                        Spacer(Modifier.height(14.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilledTonalButton(onClick = { quickOpen = true }) { Text("Quick workout") }
+                            Button(onClick = { quickOpen = true }) { Text("Quick workout") }
                             OutlinedButton(onClick = { activityFree = true }) { Text("Log activity") }
                         }
                     }
@@ -331,105 +380,59 @@ fun HomeScreen(
                         onShort = { shortOpen = true }, onLogCardio = { activityOpen = w })
                 }
             }
-            // Readiness
+            item { SectionTitle("Your wellness at a glance") }
             item {
-                AppCard(onClick = onCheckIn) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Bedtime, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            if (s.readiness.level == ReadinessLevel.UNKNOWN) {
-                                Text("How are you feeling?", style = MaterialTheme.typography.titleSmall)
-                                Muted("Optional 30-second check-in", style = MaterialTheme.typography.bodySmall)
-                            } else {
-                                Text("Check-in: ${s.readiness.level.label}", style = MaterialTheme.typography.titleSmall)
-                                Muted(s.readiness.recommendation, style = MaterialTheme.typography.bodySmall)
-                                Muted("Based on: " + s.readiness.factors.joinToString(", "), style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val r = s.readiness
+                    StatTile(
+                        Icons.Filled.Favorite,
+                        when (r.level) { ReadinessLevel.GOOD -> "Good"; ReadinessLevel.OK -> "Okay"; ReadinessLevel.LOW -> "Easy day"; ReadinessLevel.UNKNOWN -> "Check in" },
+                        "Readiness",
+                        if (r.level == ReadinessLevel.LOW) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                        Modifier.weight(1f), onClick = onCheckIn,
+                    )
+                    StatTile(Icons.Filled.Bedtime, s.sleepMinutes?.let { com.fittrack.domain.sleep.SleepMath.label(it).replace(" min", "m") } ?: "–", "Sleep",
+                        MaterialTheme.colorScheme.secondary, Modifier.weight(1f), onClick = onSleep)
+                    StatTile(Icons.Filled.WaterDrop, if (s.waterMl >= 1000) "${Units.num(s.waterMl / 1000.0)} L" else "${s.waterMl} ml",
+                        p.waterGoalMl?.let { "Water / ${Units.num(it / 1000.0)} L" } ?: "Water", chart.blue, Modifier.weight(1f), onClick = onActivity)
                 }
             }
-            // Activity progress
-            item {
-                AppCard {
-                    val steps = s.steps
-                    val stepsText = steps?.let { "${Units.grouped(it.steps)} / ${Units.grouped(p.stepGoal)}" } ?: "Not logged"
-                    ProgressLine("Steps", (steps?.steps ?: 0) / p.stepGoal.coerceAtLeast(1).toFloat(), stepsText)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Muted(
-                            when (steps?.source) {
-                                DataSource.HEALTH_CONNECT -> "From Health Connect" + (s.settings.lastHealthSyncEpochMs?.let {
-                                    " · updated " + Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm"))
-                                } ?: "")
-                                DataSource.MANUAL -> "Entered manually"
-                                else -> "Connect Health Connect in Profile, or enter them yourself"
-                            },
-                            style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f),
-                        )
-                        if (steps?.source != DataSource.HEALTH_CONNECT) TextButton(onClick = { stepsOpen = true }) { Text("Enter") }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    ProgressLine("Active minutes", s.activeMinutes / p.activeMinutesGoal.coerceAtLeast(1).toFloat(), "${s.activeMinutes} / ${p.activeMinutesGoal} min")
-                    s.sedentary?.let { sed ->
-                        SedentaryMath.describe(sed)?.let { line ->
-                            Muted(line + if (sed.fromSensor) " (Health Connect steps)" else " (from what you've logged)",
-                                style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 6.dp))
-                        }
-                    }
-                    p.waterGoalMl?.let { goal ->
-                        Spacer(Modifier.height(10.dp))
-                        ProgressLine("Water", s.waterMl / goal.toFloat(), "${Units.grouped(s.waterMl)} / ${Units.grouped(goal)} ml")
-                    }
-                    val food = s.food
-                    if (s.settings.nutritionEnabled && food != null) {
-                        p.proteinGoalG?.let { goal ->
-                            Spacer(Modifier.height(10.dp))
-                            ProgressLine("Protein", (food.totals.proteinG / goal).toFloat(), "${Units.num(food.totals.proteinG, 0)} / $goal g",
-                                modifier = Modifier.clickable(onClick = onFood))
-                        }
-                    }
-                }
+            s.readiness.takeIf { it.level != ReadinessLevel.UNKNOWN }?.let { r ->
+                item { Muted("Check-in: ${r.recommendation}", style = MaterialTheme.typography.bodySmall) }
             }
             // Quick add
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    QuickAction(Icons.AutoMirrored.Filled.DirectionsWalk, "Activity") { activityFree = true }
-                    QuickAction(Icons.Filled.MonitorWeight, "Weight") { weightOpen = true }
-                    QuickAction(Icons.Filled.WaterDrop, "+250 ml") { vm.addWater(250) }
-                    if (s.settings.nutritionEnabled) QuickAction(Icons.Filled.Restaurant, "Meal") { mealChoice = true }
-                    QuickAction(Icons.Filled.Bedtime, "Check-in") { onCheckIn() }
-                    QuickAction(Icons.Filled.AutoAwesome, "Coach") { onCoach(null, CoachTask.ANSWER) }
+                    QuickAction(Icons.AutoMirrored.Filled.DirectionsWalk, "Activity", chart.green) { activityFree = true }
+                    QuickAction(Icons.Filled.MonitorWeight, "Weight", chart.violet) { weightOpen = true }
+                    QuickAction(Icons.Filled.WaterDrop, "+250 ml", chart.blue) { vm.addWater(250) }
+                    if (s.settings.nutritionEnabled) QuickAction(Icons.Filled.Restaurant, "Meal", chart.amber) { mealChoice = true }
+                    QuickAction(Icons.Filled.Bedtime, "Check-in", chart.violet) { onCheckIn() }
+                    QuickAction(Icons.Filled.AutoAwesome, "Coach", MaterialTheme.colorScheme.primary) { onCoach(null, CoachTask.ANSWER) }
                 }
             }
             if (s.habits.isNotEmpty()) {
                 item {
                     AppCard {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Habits today", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            Text("Habits today", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                             TextButton(onClick = onHabits) { Text("Manage") }
                         }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            s.habits.forEach { h ->
-                                val count = s.habitLogs.firstOrNull { it.habitId == h.id }?.count ?: 0
-                                val done = count >= h.targetPerDay
-                                FilterChip(selected = done, onClick = { vm.tapHabit(h.id) },
-                                    label = { Text(if (h.targetPerDay > 1) "${h.name} $count/${h.targetPerDay}" else h.name) })
-                            }
-                        }
+                        ChipSelector(s.habits, s.habits.filter { h -> (s.habitLogs.firstOrNull { it.habitId == h.id }?.count ?: 0) >= h.targetPerDay }.toSet(),
+                            { h -> val count = s.habitLogs.firstOrNull { it.habitId == h.id }?.count ?: 0
+                                if (h.targetPerDay > 1) "${h.name} $count/${h.targetPerDay}" else h.name },
+                            { h -> vm.tapHabit(h.id) })
                     }
                 }
             }
             s.insight?.let { ins ->
                 item {
-                    AppCard(containerColor = MaterialTheme.colorScheme.secondaryContainer) {
+                    AppCard(brush = heroBrush()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(ins.icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                            Spacer(Modifier.width(10.dp))
-                            Text(ins.text, color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.weight(1f))
-                            IconButton(onClick = { vm.dismissInsight(ins.key) }) {
-                                Icon(Icons.Filled.Close, contentDescription = "Dismiss", tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                            }
+                            IconBubble(ins.icon, MaterialTheme.colorScheme.tertiary, size = 42.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Text(ins.text, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { vm.dismissInsight(ins.key) }) { Icon(Icons.Filled.Close, contentDescription = "Dismiss") }
                         }
                         TextButton(onClick = { onCoach("The app showed me this insight: \"${ins.text}\". What's behind it, and what should I do about it?", CoachTask.EXPLAIN) }) {
                             Text("Ask the coach about this")
@@ -437,7 +440,6 @@ fun HomeScreen(
                     }
                 }
             }
-            item { Spacer(Modifier.height(8.dp)) }
         }
     }
 
@@ -447,10 +449,8 @@ fun HomeScreen(
             title = { Text("Log a meal") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { mealChoice = false; onPhotoMeal() }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Filled.PhotoCamera, null); Spacer(Modifier.width(8.dp)); Text("Snap a photo")
-                    }
-                    OutlinedButton(onClick = { mealChoice = false; onLogMeal() }, modifier = Modifier.fillMaxWidth()) { Text("Pick foods yourself") }
+                    BigButton("Snap a photo", { mealChoice = false; onPhotoMeal() }, icon = Icons.Filled.PhotoCamera)
+                    BigButton("Pick foods yourself", { mealChoice = false; onLogMeal() }, secondary = true)
                     Muted("Photo estimates use the AI coach and are rough; you check the amounts before saving.", style = MaterialTheme.typography.labelSmall)
                 }
             },
@@ -484,55 +484,150 @@ fun HomeScreen(
         decimal = false, onSave = { vm.setSteps(it.toInt()) }, onDismiss = { stepsOpen = false })
 }
 
+/** The day at a glance: one goal ring (steps and active minutes together) with the numbers beside it. */
+@Composable
+private fun DailyRingCard(s: HomeState, p: ProfileEntity, onOpen: () -> Unit, onEnterSteps: () -> Unit, onFood: () -> Unit) {
+    val chart = LocalChartColors.current
+    val steps = s.steps?.steps ?: 0
+    val fSteps = (steps / p.stepGoal.coerceAtLeast(1).toFloat()).coerceAtMost(1f)
+    val fActive = (s.activeMinutes / p.activeMinutesGoal.coerceAtLeast(1).toFloat()).coerceAtMost(1f)
+    val pct = ((fSteps + fActive) / 2f * 100).roundToInt()
+    AppCard(onClick = onOpen, brush = heroBrush()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ProgressRing(
+                pct / 100f, size = 150.dp, stroke = 14.dp,
+                modifier = Modifier.semantics {
+                    contentDescription = "Daily goal $pct percent: ${Units.grouped(steps)} of ${Units.grouped(p.stepGoal)} steps, " +
+                        "${s.activeMinutes} of ${p.activeMinutesGoal} active minutes"
+                },
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("$pct%", style = MaterialTheme.typography.displaySmall)
+                    Muted("Daily goal", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            Spacer(Modifier.width(18.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                MetricLine(Icons.AutoMirrored.Filled.DirectionsWalk, chart.green, Units.grouped(steps), "of ${Units.grouped(p.stepGoal)} steps")
+                MetricLine(Icons.Filled.Timer, chart.amber, "${s.activeMinutes} min", "of ${p.activeMinutesGoal} active")
+                val food = s.food
+                if (s.settings.nutritionEnabled && food != null && food.itemCount > 0) {
+                    MetricLine(Icons.Filled.LocalFireDepartment, chart.violet, Units.grouped(food.totals.kcal.roundToInt()), "kcal eaten", onFood)
+                } else {
+                    MetricLine(Icons.Filled.WaterDrop, chart.blue, "${Units.grouped(s.waterMl)} ml", "water")
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Muted(
+                when (s.steps?.source) {
+                    DataSource.HEALTH_CONNECT -> "Steps from Health Connect" + (s.settings.lastHealthSyncEpochMs?.let {
+                        " · updated " + Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm"))
+                    } ?: "")
+                    DataSource.MANUAL -> "Steps entered by you"
+                    else -> "Connect Health Connect in Profile, or enter steps yourself"
+                },
+                style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f),
+            )
+            if (s.steps?.source != DataSource.HEALTH_CONNECT) TextButton(onClick = onEnterSteps) { Text("Enter steps") }
+        }
+        val food = s.food
+        if (s.settings.nutritionEnabled && food != null) {
+            p.proteinGoalG?.let { goal ->
+                Spacer(Modifier.height(6.dp))
+                ProgressLine("Protein", (food.totals.proteinG / goal).toFloat(), "${Units.num(food.totals.proteinG, 0)} / $goal g",
+                    modifier = Modifier.clickable(onClick = onFood), color = chart.violet)
+            }
+        }
+        p.waterGoalMl?.let { goal ->
+            Spacer(Modifier.height(8.dp))
+            ProgressLine("Water", s.waterMl / goal.toFloat(), "${Units.grouped(s.waterMl)} / ${Units.grouped(goal)} ml", color = chart.blue)
+        }
+        s.sedentary?.let { sed ->
+            SedentaryMath.describe(sed)?.let { line ->
+                Muted(line + if (sed.fromSensor) " (Health Connect steps)" else " (from what you've logged)",
+                    style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetricLine(icon: ImageVector, tint: Color, value: String, label: String, onClick: (() -> Unit)? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(value, style = MaterialTheme.typography.titleLarge)
+            Muted(label, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+/** A big icon on a soft glow, standing in for the photos in hero cards. */
+@Composable
+private fun GlowIcon(icon: ImageVector, tint: Color, size: androidx.compose.ui.unit.Dp = 92.dp) {
+    Box(
+        Modifier.size(size).clip(CircleShape)
+            .background(Brush.radialGradient(listOf(tint.copy(alpha = 0.35f), tint.copy(alpha = 0.06f)))),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, null, tint = tint, modifier = Modifier.size(size * 0.48f)) }
+}
+
 @Composable
 private fun TodayCard(
     w: PlannedWorkoutEntity, s: HomeState, showReadinessHint: Boolean,
     onOpen: (String) -> Unit, onStart: () -> Unit, onShort: () -> Unit, onLogCardio: () -> Unit,
 ) {
     val items = s.todayExercises.filter { it.plannedWorkoutId == w.id && !it.dropped }
-    AppCard(onClick = { onOpen(w.id) }) {
+    AppCard(onClick = { onOpen(w.id) }, brush = heroBrush()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(kindIcon(w.kind), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Muted("Today", style = MaterialTheme.typography.labelMedium)
-                Text(w.title, style = MaterialTheme.typography.titleLarge)
+                Muted("Today's workout", style = MaterialTheme.typography.labelLarge)
+                Text(w.title, style = MaterialTheme.typography.headlineSmall)
                 Muted("~${w.estimatedMinutes} min · ${intensityLabel(w.intensity)}" + if (items.isNotEmpty()) " · ${items.size} exercises" else "",
-                    style = MaterialTheme.typography.bodySmall)
+                    style = MaterialTheme.typography.bodyMedium)
             }
+            Spacer(Modifier.width(12.dp))
+            GlowIcon(kindIcon(w.kind), MaterialTheme.colorScheme.primary)
         }
         if (items.isNotEmpty()) {
-            Spacer(Modifier.height(6.dp))
-            Muted(items.joinToString(" · ") { s.exercises[it.exerciseId]?.name ?: it.exerciseId }, style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(8.dp))
+            Text(items.joinToString(" · ") { s.exercises[it.exerciseId]?.name ?: it.exerciseId }, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(14.dp))
         when (w.status) {
-            PlannedStatus.COMPLETED -> Banner("Done for today. Nice work.", Tone.POSITIVE)
+            PlannedStatus.COMPLETED -> Banner("Done for today. Nice work.", Tone.POSITIVE, Icons.Filled.CheckCircle)
             PlannedStatus.SKIPPED -> Muted("Skipped. That's fine.")
             PlannedStatus.PLANNED -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (w.kind == WorkoutKind.CARDIO) {
-                    Button(onClick = onLogCardio) { Text("Log it") }
+                    Button(onClick = onLogCardio, modifier = Modifier.height(48.dp)) { Text("Log it") }
                 } else {
-                    Button(onClick = onStart) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = null); Spacer(Modifier.width(6.dp))
-                        Text(if (w.sessionId != null) "Resume" else "Start")
+                    Button(onClick = onStart, modifier = Modifier.height(48.dp)) {
+                        Text(if (w.sessionId != null) "Resume" else "Start workout"); Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null)
                     }
                     if (w.sessionId == null) TextButton(onClick = onShort) { Text("Short on time") }
                 }
             }
         }
         if (s.readiness.level == ReadinessLevel.LOW && showReadinessHint) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             Banner("Check-in suggests an easier day. Shorten it, swap for a walk, or rest. Your call.", Tone.WARNING, Icons.Filled.Lightbulb)
         }
     }
 }
 
 @Composable
-private fun QuickAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun QuickAction(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        FilledTonalButton(onClick = onClick, contentPadding = PaddingValues(14.dp)) { Icon(icon, contentDescription = label) }
-        Spacer(Modifier.height(4.dp))
+        Box(
+            Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, contentDescription = label, tint = tint) }
+        Spacer(Modifier.height(6.dp))
         Muted(label, style = MaterialTheme.typography.labelSmall)
     }
 }

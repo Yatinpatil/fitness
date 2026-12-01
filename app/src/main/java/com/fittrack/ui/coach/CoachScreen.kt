@@ -1,5 +1,16 @@
 package com.fittrack.ui.coach
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+import com.fittrack.ui.components.BigButton
+import com.fittrack.ui.components.heroBrush
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -258,6 +269,24 @@ fun CoachScreen(
 
     AppScaffold(
         title = "Coach",
+        titleContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CoachAvatar(40.dp)
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text("Coach", style = MaterialTheme.typography.titleMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(
+                            if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline))
+                        Spacer(Modifier.width(5.dp))
+                        Muted(
+                            when { !ready -> "Not connected"; s.busy -> "Typing…"; else -> "Online" },
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                }
+            }
+        },
         onBack = onBack,
         snackbarHost = { SnackbarHost(snack) },
         actions = {
@@ -266,12 +295,20 @@ fun CoachScreen(
             IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "Coach settings") }
         },
         bottomBar = {
-            Surface(tonalElevation = 3.dp) {
+            Surface(color = MaterialTheme.colorScheme.background) {
                 Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
+                        TextField(
                             value = input, onValueChange = { input = it }, enabled = ready,
                             placeholder = { Text(placeholder(task)) }, maxLines = 4, modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(28.dp),
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                                disabledIndicatorColor = Color.Transparent,
+                            ),
                             trailingIcon = {
                                 // Voice input (spec §12.4 "user speaks or types"): Android's own speech recogniser fills the box for review.
                                 IconButton(onClick = {
@@ -284,10 +321,12 @@ fun CoachScreen(
                                 }, enabled = ready) { Icon(Icons.Filled.Mic, "Speak") }
                             },
                         )
-                        IconButton(
+                        Spacer(Modifier.width(8.dp))
+                        FilledIconButton(
                             // Drop the keyboard so the reply and its suggestion cards are visible.
                             onClick = { vm.send(input); input = ""; focus.clearFocus() },
                             enabled = ready && !s.busy && input.isNotBlank(),
+                            modifier = Modifier.size(52.dp),
                         ) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
                     }
                     Muted(
@@ -338,48 +377,70 @@ fun CoachScreen(
     }
 }
 
+/** The coach's face: a sparkle on a green-to-violet disc. */
+@Composable
+fun CoachAvatar(size: androidx.compose.ui.unit.Dp) {
+    val cs = MaterialTheme.colorScheme
+    Box(
+        Modifier.size(size).clip(CircleShape).background(Brush.linearGradient(listOf(cs.primary, cs.secondary))),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Filled.AutoAwesome, null, tint = cs.onPrimary, modifier = Modifier.size(size * 0.5f))
+    }
+}
+
 @Composable
 private fun SetupCard(status: CoachStatus?, onSettings: () -> Unit) {
-    AppCard(containerColor = MaterialTheme.colorScheme.secondaryContainer) {
+    AppCard(brush = heroBrush()) {
         Text(
             if (status?.enabled == false) "The coach is turned off" else "Connect the coach",
-            style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSecondaryContainer,
+            style = MaterialTheme.typography.titleMedium,
         )
         Spacer(Modifier.height(4.dp))
-        Text(
+        Muted(
             if (status?.enabled == false) "Turn it on in coach settings. Everything else in the app works without it."
             else "The coach uses your own Anthropic API key. Add it in coach settings; it stays on this phone.",
-            color = MaterialTheme.colorScheme.onSecondaryContainer, style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium,
         )
-        Spacer(Modifier.height(8.dp))
-        Button(onClick = onSettings) { Text("Coach settings") }
+        Spacer(Modifier.height(12.dp))
+        BigButton("Coach settings", onSettings)
     }
 }
 
 @Composable
 private fun Intro(task: CoachTask, ready: Boolean, onPick: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                when (task) {
-                    CoachTask.PARSE_LOG -> "Tell me what you did or ate"
-                    CoachTask.PLAN_WORKOUT -> "What should we build?"
-                    CoachTask.EXPLAIN -> "Let's look at it together"
-                    CoachTask.ANSWER, CoachTask.PHOTO_MEAL -> "Ask about your training"
-                },
-                style = MaterialTheme.typography.titleMedium,
-            )
-        }
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        CoachAvatar(72.dp)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            when (task) {
+                CoachTask.PARSE_LOG -> "Tell me what you did or ate"
+                CoachTask.PLAN_WORKOUT -> "What should we build?"
+                CoachTask.EXPLAIN -> "Let's look at it together"
+                CoachTask.ANSWER, CoachTask.PHOTO_MEAL -> "Ask about your training"
+            },
+            style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center,
+        )
         Muted(
             "The coach sees your profile, plan, recent workouts, activity, check-ins, weight and food log. " +
                 "It can suggest workouts, log activities and meals you describe, move sessions or adjust targets. Nothing changes until you tap to confirm.",
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 8.dp),
         )
         if (ready) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                suggestions(task).forEach { s -> AssistChip(onClick = { onPick(s) }, label = { Text(s) }) }
+            Spacer(Modifier.height(4.dp))
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                suggestions(task).forEach { s ->
+                    Surface(
+                        onClick = { onPick(s) }, shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Text(s, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
             }
         }
     }
@@ -388,8 +449,9 @@ private fun Intro(task: CoachTask, ready: Boolean, onPick: (String) -> Unit) {
 @Composable
 private fun UserBubble(text: String) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp), modifier = Modifier.widthIn(max = 320.dp)) {
-            Text(text, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+        Surface(color = MaterialTheme.colorScheme.primary, shape = RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp), modifier = Modifier.widthIn(max = 300.dp)) {
+            Text(text, color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
         }
     }
 }
@@ -403,16 +465,21 @@ private fun CoachBubble(
     onReview: (Int, ActivityProposal) -> Unit,
     onDismiss: (Int) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth(0.95f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp)) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                CoachText(um.m.text)
-                if (um.dataUsed.isNotEmpty()) {
-                    Spacer(Modifier.height(6.dp))
-                    Muted("Based on: " + um.dataUsed.take(6).joinToString(" · "), style = MaterialTheme.typography.labelSmall)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            CoachAvatar(30.dp)
+            Spacer(Modifier.width(8.dp))
+            Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(22.dp, 22.dp, 22.dp, 6.dp)) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    CoachText(um.m.text)
+                    if (um.dataUsed.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Muted("Based on: " + um.dataUsed.take(6).joinToString(" · "), style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
         }
+        Column(Modifier.padding(start = 38.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         um.checked.forEachIndexed { i, ch ->
             val status = um.m.proposalStatus.getOrNull(i)?.let { runCatching { ProposalStatus.valueOf(it) }.getOrNull() } ?: ProposalStatus.PENDING
             // Re-validation is for pending suggestions. Once applied, the data has changed (a moved session is now
@@ -424,6 +491,7 @@ private fun CoachBubble(
             listOfNotNull(um.m.model?.let { CoachModels.label(it) }, if (um.m.costUsd > 0) "≈ ${usd(um.m.costUsd)}" else null).joinToString(" · "),
             style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 6.dp),
         )
+        }
     }
 }
 
@@ -445,10 +513,16 @@ private fun NoticeBubble(m: CoachMessageEntity, onRetry: () -> Unit, onSettings:
 
 @Composable
 private fun Thinking() {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp)) {
-        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-        Spacer(Modifier.width(10.dp))
-        Muted("Coach is thinking…")
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        CoachAvatar(30.dp)
+        Spacer(Modifier.width(8.dp))
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(22.dp, 22.dp, 22.dp, 6.dp)) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(10.dp))
+                Muted("Thinking…")
+            }
+        }
     }
 }
 

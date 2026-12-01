@@ -1,5 +1,25 @@
 package com.fittrack.ui.onboarding
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import com.fittrack.ui.components.BigButton
+import com.fittrack.ui.components.IconBubble
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -127,10 +147,14 @@ fun OnboardingScreen(onFinished: () -> Unit) {
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.finish(onFinished) }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             Column(Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                LinearProgressIndicator(progress = { (step + 1) / (OnboardingViewModel.LAST + 1f) }, modifier = Modifier.fillMaxWidth(),
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest, drawStopIndicator = {})
+                if (step > 0) {
+                    LinearProgressIndicator(progress = { step / OnboardingViewModel.LAST.toFloat() }, modifier = Modifier.fillMaxWidth().height(8.dp),
+                        trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), strokeCap = StrokeCap.Round, gapSize = 0.dp, drawStopIndicator = {})
+                    Muted("Step $step of ${OnboardingViewModel.LAST}", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 6.dp))
+                }
             }
         },
         bottomBar = {
@@ -138,15 +162,22 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                 Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (step > 0) OutlinedButton(onClick = vm::back) { Text("Back") }
+                if (step == 0) {
+                    BigButton("Get started", vm::next, icon = Icons.AutoMirrored.Filled.ArrowForward)
+                    return@Row
+                }
+                IconButton(onClick = vm::back, modifier = Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                }
                 Spacer(Modifier.weight(1f))
                 if (step in 4..5) TextButton(onClick = vm::next) { Text("Skip") }
                 if (step < OnboardingViewModel.LAST) {
-                    Button(onClick = vm::next, enabled = step != 2 || p.workoutDays.isNotEmpty()) { Text(if (step == 0) "Get started" else "Next") }
+                    Button(onClick = vm::next, enabled = step != 2 || p.workoutDays.isNotEmpty(), shape = CircleShape,
+                        modifier = Modifier.height(52.dp), contentPadding = PaddingValues(horizontal = 28.dp)) { Text("Next", style = MaterialTheme.typography.titleSmall) }
                 } else {
-                    Button(enabled = !saving, onClick = {
+                    Button(enabled = !saving, shape = CircleShape, modifier = Modifier.height(52.dp), contentPadding = PaddingValues(horizontal = 28.dp), onClick = {
                         if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) else vm.finish(onFinished)
-                    }) { Text("Looks good") }
+                    }) { Text("Looks good", style = MaterialTheme.typography.titleSmall) }
                 }
             }
         },
@@ -196,22 +227,64 @@ private fun Title(text: String) {
 
 @Composable
 private fun Welcome() {
-    Column(Modifier.padding(top = 32.dp)) {
-        Text("FitTrack", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(8.dp))
-        Text("A calm, personal training log and planner.", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(20.dp))
-        AppCard {
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.padding(top = 8.dp)) {
+        Box(Modifier.fillMaxWidth().height(320.dp).clip(RoundedCornerShape(32.dp)).background(cs.surfaceContainerLow)) {
+            MountainArt(Modifier.fillMaxSize())
+            Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clip(CircleShape).background(cs.primary), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Bolt, null, tint = cs.onPrimary, modifier = Modifier.size(26.dp))
+                }
+                Spacer(Modifier.width(10.dp))
+                Text("FitTrack", style = MaterialTheme.typography.titleLarge)
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+        Text("Train smarter.", style = MaterialTheme.typography.displaySmall)
+        Text("Live healthier.", style = MaterialTheme.typography.displaySmall, color = cs.primary)
+        Spacer(Modifier.height(10.dp))
+        Muted("A calm, personal training log and planner. Setup takes about 2 minutes: a few questions, then a week of workouts that fits your time and equipment.")
+        Spacer(Modifier.height(18.dp))
+        AppCard(contentPadding = PaddingValues(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.padding(6.dp))
+                IconBubble(Icons.Filled.Lock, cs.primary, size = 42.dp)
+                Spacer(Modifier.width(12.dp))
                 Column {
                     Text("Stays on your phone", style = MaterialTheme.typography.titleSmall)
-                    Muted("No account, no ads, no tracking. Works offline. Export or delete everything any time.")
+                    Muted("No account, no ads. Works offline. Export or delete everything any time.", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
-        Muted("Setup takes about 2 minutes. You'll answer a few questions and get a week of workouts that fits your time and equipment.")
+    }
+}
+
+/** Drawn hero art: a soft glow, a sun and two mountain ridges in the app's accent colours. Decoration only. */
+@Composable
+private fun MountainArt(modifier: Modifier) {
+    val cs = MaterialTheme.colorScheme
+    val base = cs.surfaceContainerLow
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val sun = Offset(w * 0.68f, h * 0.36f)
+        drawCircle(Brush.radialGradient(listOf(cs.primary.copy(alpha = 0.35f), Color.Transparent), center = sun, radius = w * 0.6f), radius = w * 0.6f, center = sun)
+        drawCircle(Brush.verticalGradient(listOf(cs.tertiary, cs.primary), startY = sun.y - w * 0.12f, endY = sun.y + w * 0.12f), radius = w * 0.12f, center = sun)
+        val back = Path().apply {
+            moveTo(0f, h * 0.64f); lineTo(w * 0.16f, h * 0.46f); lineTo(w * 0.30f, h * 0.58f); lineTo(w * 0.50f, h * 0.36f)
+            lineTo(w * 0.72f, h * 0.60f); lineTo(w * 0.88f, h * 0.47f); lineTo(w, h * 0.56f); lineTo(w, h); lineTo(0f, h); close()
+        }
+        drawPath(back, Brush.verticalGradient(listOf(cs.secondary.copy(alpha = 0.9f), base), startY = h * 0.36f, endY = h))
+        val front = Path().apply {
+            moveTo(0f, h * 0.80f); lineTo(w * 0.24f, h * 0.60f); lineTo(w * 0.44f, h * 0.78f); lineTo(w * 0.64f, h * 0.56f)
+            lineTo(w * 0.86f, h * 0.82f); lineTo(w, h * 0.72f); lineTo(w, h); lineTo(0f, h); close()
+        }
+        drawPath(front, Brush.verticalGradient(listOf(cs.primary, base), startY = h * 0.56f, endY = h))
+        // Snow caps: small light triangles on the two front peaks.
+        listOf(Offset(w * 0.24f, h * 0.60f), Offset(w * 0.64f, h * 0.56f)).forEach { pk ->
+            val cap = Path().apply {
+                moveTo(pk.x, pk.y); lineTo(pk.x - w * 0.045f, pk.y + h * 0.045f); lineTo(pk.x + w * 0.05f, pk.y + h * 0.05f); close()
+            }
+            drawPath(cap, Color.White.copy(alpha = 0.85f))
+        }
     }
 }

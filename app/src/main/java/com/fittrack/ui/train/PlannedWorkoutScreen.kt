@@ -1,5 +1,18 @@
 package com.fittrack.ui.train
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.ui.draw.clip
+import com.fittrack.ui.components.BigButton
+import com.fittrack.ui.components.IconBubble
+import com.fittrack.ui.components.Pill
+import com.fittrack.ui.components.heroBrush
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -156,7 +169,7 @@ fun PlannedWorkoutScreen(id: String, onBack: () -> Unit, onOpenSession: (String)
     val p = s.planned
     val profile = s.profile
     AppScaffold(
-        title = p?.title ?: "Workout",
+        title = "Workout",
         onBack = onBack,
         snackbarHost = { SnackbarHost(snack) },
         actions = {
@@ -170,17 +183,19 @@ fun PlannedWorkoutScreen(id: String, onBack: () -> Unit, onOpenSession: (String)
         },
         bottomBar = {
             if (p != null && p.status != PlannedStatus.COMPLETED) {
-                Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (p.sessionId == null) OutlinedButton(onClick = { shortenOpen = true }, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Filled.Timer, contentDescription = null); Spacer(Modifier.width(6.dp)); Text("Short on time")
+                Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp, 8.dp, 16.dp, 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (p.sessionId == null) {
+                        FilledTonalIconButton(onClick = { shortenOpen = true }, modifier = Modifier.size(56.dp),
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                            Icon(Icons.Filled.Timer, contentDescription = "Short on time")
+                        }
                     }
                     if (p.kind == WorkoutKind.CARDIO) {
-                        Button(onClick = { logOpen = true }, modifier = Modifier.weight(1f)) { Text("Log it") }
+                        BigButton("Log it", { logOpen = true }, Modifier.weight(1f), icon = Icons.Filled.CheckCircle)
                     } else {
-                        Button(onClick = { vm.start(onOpenSession) }, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = null); Spacer(Modifier.width(6.dp))
-                            Text(if (p.sessionId != null) "Resume" else "Start")
-                        }
+                        BigButton(if (p.sessionId != null) "Resume workout" else "Start workout", { vm.start(onOpenSession) }, Modifier.weight(1f),
+                            icon = Icons.Filled.PlayArrow)
                     }
                 }
             }
@@ -191,8 +206,22 @@ fun PlannedWorkoutScreen(id: String, onBack: () -> Unit, onOpenSession: (String)
         val dropped = s.items.filter { it.dropped }
         LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Tag(dateLabel(p.date)); Tag("~${p.estimatedMinutes} min"); Tag(intensityLabel(p.intensity)); Tag(p.kind.label)
+                AppCard(brush = heroBrush()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconBubble(kindIcon(p.kind), MaterialTheme.colorScheme.primary, size = 56.dp)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Muted(dateLabel(p.date) + " · " + p.kind.label, style = MaterialTheme.typography.labelMedium)
+                            Text(p.title, style = MaterialTheme.typography.headlineSmall)
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HeroFact("~${p.estimatedMinutes}", "min", Modifier.weight(1f))
+                        if (p.kind == WorkoutKind.CARDIO) HeroFact("${p.targetMinutes}", "target min", Modifier.weight(1f))
+                        else HeroFact("${active.size}", if (active.size == 1) "exercise" else "exercises", Modifier.weight(1f))
+                        HeroFact(intensityLabel(p.intensity), "intensity", Modifier.weight(1f))
+                    }
                 }
             }
             if (p.status == PlannedStatus.COMPLETED) item { Banner("Done. Well played.", Tone.POSITIVE) }
@@ -211,37 +240,44 @@ fun PlannedWorkoutScreen(id: String, onBack: () -> Unit, onOpenSession: (String)
                 }
             } else {
                 item {
-                    AppCard {
+                    AppCard(contentPadding = PaddingValues(16.dp)) {
                         Text("Warm-up · ~${com.fittrack.domain.planner.DurationEstimator.warmupMinutes(p.shortenedTo ?: p.targetMinutes)} min",
                             style = MaterialTheme.typography.titleSmall)
                         WarmupSuggestions.forKind(p.kind, profile).forEach { Muted("• $it", style = MaterialTheme.typography.bodySmall) }
                     }
                 }
                 item { SectionTitle("Exercises") }
-                items(active, key = { it.id }) { item ->
+                itemsIndexed(active, key = { _, it -> it.id }) { n, item ->
                     val ex = s.exercises[item.exerciseId]
                     val sug = ex?.let {
                         ProgressionEngine.suggest(it, s.history, profile, s.exercises, item.repMin, item.repMax, item.durationSec, item.sets)
                     }
-                    AppCard(onClick = { onExercise(item.exerciseId) }) {
+                    AppCard(onClick = { onExercise(item.exerciseId) }, contentPadding = PaddingValues(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                contentAlignment = Alignment.Center) {
+                                Text("${n + 1}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                            }
+                            Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(ex?.name ?: item.exerciseId, style = MaterialTheme.typography.titleMedium)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(ex?.name ?: item.exerciseId, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false))
+                                    if (item.priority == 1) { Spacer(Modifier.width(6.dp)); Pill("Main", Tone.POSITIVE) }
+                                }
                                 Muted(
                                     prescription(item.sets, item.repMin, item.repMax, item.durationSec, ex?.logType, ex?.unilateral == true) +
                                         " · rest ${Units.shortDuration(item.restSec)}",
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                             }
-                            if (item.priority == 1) Tag("Main")
                             if (p.status != PlannedStatus.COMPLETED) {
                                 IconButton(onClick = { swapFor = item }) { Icon(Icons.Filled.SwapHoriz, contentDescription = "Swap ${ex?.name}") }
                             }
                         }
                         if (sug != null) {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp, start = 56.dp)) {
                                 Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(end = 6.dp))
+                                    modifier = Modifier.padding(end = 6.dp).size(18.dp))
                                 Muted(sug.reason, style = MaterialTheme.typography.bodySmall)
                             }
                         }
@@ -291,6 +327,15 @@ fun PlannedWorkoutScreen(id: String, onBack: () -> Unit, onOpenSession: (String)
     }
     if (templateOpen && p != null) {
         NameDialog("Save as template", p.title, onSave = vm::saveTemplate, onDismiss = { templateOpen = false })
+    }
+}
+
+@Composable
+private fun HeroFact(value: String, label: String, modifier: Modifier) {
+    Column(modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f))
+        .padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Text(value, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+        Muted(label, style = MaterialTheme.typography.labelSmall)
     }
 }
 

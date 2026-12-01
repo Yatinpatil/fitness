@@ -1,5 +1,22 @@
 package com.fittrack.ui.train
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.fittrack.ui.components.IconBubble
+import com.fittrack.ui.components.ProgressLine
+import com.fittrack.ui.components.heroBrush
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -178,25 +195,32 @@ fun TrainScreen(
                 }
             }
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { vm.shiftWeek(-1) }) { Icon(Icons.Filled.ChevronLeft, contentDescription = "Previous week") }
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("${s.weekStart.format(rangeFmt)} – ${s.weekStart.plusDays(6).format(rangeFmt)}", style = MaterialTheme.typography.titleMedium)
-                        val currentWs = s.profile?.let { com.fittrack.domain.planner.PlanGenerator.weekStartFor(today, it.weekStartDay) }
-                        if (currentWs == s.weekStart) Muted("This week", style = MaterialTheme.typography.labelMedium)
-                        else TextButton(onClick = vm::thisWeek) { Text("Back to this week") }
+                val currentWs = s.profile?.let { com.fittrack.domain.planner.PlanGenerator.weekStartFor(today, it.weekStartDay) }
+                AppCard(brush = heroBrush(), contentPadding = PaddingValues(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RoundIcon(Icons.Filled.ChevronLeft, "Previous week") { vm.shiftWeek(-1) }
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("${s.weekStart.format(rangeFmt)} – ${s.weekStart.plusDays(6).format(rangeFmt)}", style = MaterialTheme.typography.titleMedium)
+                            if (currentWs == s.weekStart) Muted("This week", style = MaterialTheme.typography.labelMedium)
+                            else Text("Back to this week", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.clip(CircleShape).clickable(onClick = vm::thisWeek).padding(horizontal = 8.dp, vertical = 2.dp))
+                        }
+                        RoundIcon(Icons.Filled.ChevronRight, "Next week") { vm.shiftWeek(1) }
                     }
-                    IconButton(onClick = { vm.shiftWeek(1) }) { Icon(Icons.Filled.ChevronRight, contentDescription = "Next week") }
+                    Spacer(Modifier.height(14.dp))
+                    WeekDots(s.weekStart, today, s.planned)
+                    val counted = s.planned.filter { it.status != PlannedStatus.SKIPPED }
+                    if (counted.isNotEmpty()) {
+                        Spacer(Modifier.height(14.dp))
+                        val done = counted.count { it.status == PlannedStatus.COMPLETED }
+                        ProgressLine("Workouts done", done / counted.size.toFloat(), "$done of ${counted.size}")
+                    }
                 }
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = { quickOpen = true }, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Filled.Bolt, contentDescription = null); Spacer(Modifier.width(6.dp)); Text("Quick workout")
-                    }
-                    OutlinedButton(onClick = { confirmRegen = true }, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Filled.Refresh, contentDescription = null); Spacer(Modifier.width(6.dp)); Text("Rebuild week")
-                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ActionTile(Icons.Filled.Bolt, "Quick workout", "Fits the time you have", MaterialTheme.colorScheme.primary, Modifier.weight(1f)) { quickOpen = true }
+                    ActionTile(Icons.Filled.Refresh, "Rebuild week", "Fresh plan from today", MaterialTheme.colorScheme.secondary, Modifier.weight(1f)) { confirmRegen = true }
                 }
             }
             (0..6).forEach { offset ->
@@ -205,9 +229,9 @@ fun TrainScreen(
                 item(key = "day-$date") {
                     Text(
                         dateLabel(date, today) + if (date == today || date == today.plusDays(1)) " · ${date.format(DateTimeFormatter.ofPattern("EEE d MMM"))}" else "",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (date == today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 6.dp),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (date == today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(top = 8.dp),
                     )
                 }
                 if (dayWorkouts.isEmpty()) {
@@ -226,13 +250,15 @@ fun TrainScreen(
             }
             items(s.templates, key = { "t-${it.id}" }) { t ->
                 val n = s.templateExercises.count { it.templateId == t.id }
-                AppCard(onClick = { onTemplate(t.id) }) {
+                AppCard(onClick = { onTemplate(t.id) }, contentPadding = PaddingValues(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconBubble(kindIcon(t.kind), MaterialTheme.colorScheme.secondary, size = 48.dp)
+                        Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(t.name, style = MaterialTheme.typography.titleMedium)
+                            Text(t.name, style = MaterialTheme.typography.titleSmall)
                             Muted("$n exercises · ${t.kind.label}", style = MaterialTheme.typography.bodySmall)
                         }
-                        IconButton(onClick = { vm.startTemplate(t, onOpenSession) }) { Icon(Icons.Filled.PlayArrow, contentDescription = "Start ${t.name}") }
+                        FilledIconButton(onClick = { vm.startTemplate(t, onOpenSession) }) { Icon(Icons.Filled.PlayArrow, contentDescription = "Start ${t.name}") }
                     }
                 }
             }
@@ -241,7 +267,7 @@ fun TrainScreen(
                     Icon(Icons.Filled.Add, contentDescription = null); Spacer(Modifier.width(6.dp)); Text("Start an empty workout")
                 }
             }
-            item { Spacer(Modifier.height(24.dp)) }
+            item { Spacer(Modifier.height(96.dp)) }
         }
     }
 
@@ -258,6 +284,58 @@ fun TrainScreen(
         "Open workouts from today onward are replaced with a fresh plan from your current settings. Completed workouts stay.",
         "Rebuild", onConfirm = vm::regenerate, onDismiss = { confirmRegen = false },
     )
+}
+
+@Composable
+private fun RoundIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Icon(icon, contentDescription = label)
+    }
+}
+
+/** Seven day circles: done (filled, check), planned (ring), skipped (dim), rest (plain). Today gets an outline. */
+@Composable
+private fun WeekDots(weekStart: LocalDate, today: LocalDate, planned: List<PlannedWorkoutEntity>) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        (0..6).forEach { i ->
+            val date = weekStart.plusDays(i.toLong())
+            val day = planned.filter { it.date == date }
+            val done = day.isNotEmpty() && day.all { it.status == PlannedStatus.COMPLETED }
+            val open = day.any { it.status == PlannedStatus.PLANNED }
+            val skipped = day.isNotEmpty() && day.all { it.status == PlannedStatus.SKIPPED }
+            val state = when { done -> "done"; open -> "planned"; skipped -> "skipped"; else -> "rest" }
+            Column(horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "${dateLabel(date, today)}: $state" }) {
+                Text(date.format(DateTimeFormatter.ofPattern("EEE")).take(1), style = MaterialTheme.typography.labelSmall,
+                    color = if (date == today) cs.primary else cs.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                Box(
+                    Modifier.size(36.dp).clip(CircleShape)
+                        .background(when { done -> cs.primary; open -> cs.primary.copy(alpha = 0.16f); else -> cs.surfaceContainerHigh })
+                        .border(if (date == today) 2.dp else 0.dp, if (date == today) cs.onSurface else Color.Transparent, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when {
+                        done -> Icon(Icons.Filled.Check, null, tint = cs.onPrimary, modifier = Modifier.size(18.dp))
+                        open -> Icon(kindIcon(day.first { it.status == PlannedStatus.PLANNED }.kind), null, tint = cs.primary, modifier = Modifier.size(18.dp))
+                        else -> Text("${date.dayOfMonth}", style = MaterialTheme.typography.labelMedium,
+                            color = if (skipped) cs.outline else cs.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionTile(icon: ImageVector, title: String, sub: String, tint: Color, modifier: Modifier, onClick: () -> Unit) {
+    AppCard(modifier, onClick = onClick, contentPadding = PaddingValues(14.dp)) {
+        IconBubble(icon, tint, size = 40.dp)
+        Spacer(Modifier.height(10.dp))
+        Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+        Muted(sub, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 2.dp))
+    }
 }
 
 @Composable

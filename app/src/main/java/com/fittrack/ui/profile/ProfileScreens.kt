@@ -1,5 +1,16 @@
 package com.fittrack.ui.profile
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -97,59 +108,101 @@ fun ProfileScreen(
 ) {
     val vm = appViewModel { SettingsViewModel(it) }
     val (p, s) = vm.state.collectAsState().value
+    val chart = com.fittrack.ui.theme.LocalChartColors.current
+    val cs = MaterialTheme.colorScheme
     AppScaffold("Profile") { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (p != null) AppCard {
-                Text(p.displayName ?: "You", style = MaterialTheme.typography.titleLarge)
-                Muted("${p.primaryGoal.label} · ${p.experience.label} · ${p.workoutDays.size} days/week · ${p.sessionMinutes} min")
-                Muted(if (p.equipment.isEmpty()) "Bodyweight" else p.equipment.joinToString { it.label }, style = MaterialTheme.typography.bodySmall)
-            }
-            AppCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp)) {
-                NavRow(Icons.Filled.Person, "Goals, schedule & equipment", "Restrictions, targets, units", onEdit)
-                HorizontalDivider()
-                NavRow(Icons.Filled.Notifications, "Reminders", "Workout, movement, water, check-in, review", onReminders)
-                HorizontalDivider()
-                NavRow(Icons.Filled.Favorite, "Health Connect", if (s.healthConnectEnabled) "Connected" else "Optional: steps, activities, weight", onHealth)
-                HorizontalDivider()
-                NavRow(Icons.Filled.Restaurant, "Food", if (s.nutritionEnabled) "Targets, saved meals, your own foods" else "Off", onNutrition)
-                HorizontalDivider()
-                NavRow(Icons.Filled.AutoAwesome, "AI coach", if (s.coachEnabled) "API key, model, spending limits" else "Off", onCoach)
-                HorizontalDivider()
-                NavRow(Icons.Filled.Save, "Data & backup", "Export, import, reset", onData)
-                HorizontalDivider()
-                NavRow(Icons.Filled.Shield, "Safety", "When to stop and get help", onSafety)
-            }
-            AppCard {
-                Text("Appearance", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(8.dp))
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    ThemeMode.entries.forEachIndexed { i, m ->
-                        SegmentedButton(selected = s.themeMode == m, onClick = { vm.updateSettings { it.copy(themeMode = m) } },
-                            shape = SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size)) {
-                            Text(when (m) { ThemeMode.SYSTEM -> "System"; ThemeMode.LIGHT -> "Light"; ThemeMode.DARK -> "Dark" })
-                        }
+        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp, 4.dp, 16.dp, 110.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (p != null) {
+                // Header: initials avatar in a gradient ring, name, goal line, edit pill.
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(96.dp).clip(CircleShape).background(Brush.linearGradient(listOf(cs.primary, cs.secondary))).padding(3.dp)
+                        .clip(CircleShape).background(cs.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+                        Text(initials(p.displayName), style = MaterialTheme.typography.headlineMedium, color = cs.primary)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(p.displayName ?: "You", style = MaterialTheme.typography.headlineSmall)
+                    Muted("${p.primaryGoal.label} · ${p.experience.label}", style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(10.dp))
+                    androidx.compose.material3.FilledTonalButton(onClick = onEdit, shape = CircleShape,
+                        colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(containerColor = cs.surfaceContainerHigh)) {
+                        Icon(Icons.Filled.Edit, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Edit profile")
                     }
                 }
-                if (Build.VERSION.SDK_INT >= 31) SwitchRow("Wallpaper colours", "Use Android dynamic colour", s.dynamicColor) { v -> vm.updateSettings { it.copy(dynamicColor = v) } }
-                SwitchRow("Haptics", "Buzz when a set is completed", s.haptics) { v -> vm.updateSettings { it.copy(haptics = v) } }
-                SwitchRow("Keep screen on", "During workouts", s.keepScreenOn) { v -> vm.updateSettings { it.copy(keepScreenOn = v) } }
-                SwitchRow("Rest timer alert", "Notify when rest ends, even with the screen off", s.restTimerAlerts) { v -> vm.updateSettings { it.copy(restTimerAlerts = v) } }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    com.fittrack.ui.components.StatTile(Icons.Filled.FitnessCenter, "${p.workoutDays.size}", "days / week", cs.primary, Modifier.weight(1f), onEdit)
+                    com.fittrack.ui.components.StatTile(Icons.Filled.Timer, "${p.sessionMinutes}", "min / session", chart.violet, Modifier.weight(1f), onEdit)
+                    com.fittrack.ui.components.StatTile(Icons.AutoMirrored.Filled.DirectionsWalk, com.fittrack.domain.Units.grouped(p.stepGoal), "steps / day",
+                        chart.amber, Modifier.weight(1f), onEdit)
+                }
+                AppCard(brush = com.fittrack.ui.components.heroBrush(), onClick = onEdit) {
+                    Text("My targets", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(8.dp))
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOfNotNull(
+                            "${p.activeMinutesGoal} active min",
+                            p.waterGoalMl?.let { "${com.fittrack.domain.Units.grouped(it)} ml water" },
+                            p.calorieGoal?.let { "${com.fittrack.domain.Units.grouped(it)} kcal" },
+                            p.proteinGoalG?.let { "$it g protein" },
+                            p.fruitVegGoal?.let { "$it fruit & veg" },
+                        ).forEach { com.fittrack.ui.components.Tag(it, cs.surfaceContainerHigh, cs.onSurface) }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Muted(if (p.equipment.isEmpty()) "Bodyweight only" else p.equipment.joinToString { it.label }, style = MaterialTheme.typography.bodySmall)
+                }
             }
-            Muted("FitTrack 0.1 · personal build · all data stored on this device", style = MaterialTheme.typography.labelSmall)
+            SettingsGroup("Settings") {
+                NavRow(Icons.Filled.Person, "Goals, schedule & equipment", "Restrictions, targets, units", cs.primary, onEdit)
+                NavRow(Icons.Filled.Notifications, "Reminders", "Workout, movement, water, check-in, review", chart.amber, onReminders)
+                NavRow(Icons.Filled.Favorite, "Health Connect", if (s.healthConnectEnabled) "Connected" else "Optional: steps, sleep, weight", Color(0xFFFF6B81), onHealth)
+                NavRow(Icons.Filled.Restaurant, "Food", if (s.nutritionEnabled) "Targets, saved meals, your own foods" else "Off", chart.amber, onNutrition)
+                NavRow(Icons.Filled.AutoAwesome, "AI coach", if (s.coachEnabled) "API key, model, spending limits" else "Off", chart.violet, onCoach)
+            }
+            SettingsGroup("Data & safety") {
+                NavRow(Icons.Filled.Save, "Data & backup", "Export, import, auto-backup, reset", chart.blue, onData)
+                NavRow(Icons.Filled.Shield, "Safety", "When to stop and get help", cs.error, onSafety)
+            }
+            SettingsGroup("Appearance") {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    com.fittrack.ui.components.SegmentedPills(listOf("Dark", "Light", "System"),
+                        listOf(ThemeMode.DARK, ThemeMode.LIGHT, ThemeMode.SYSTEM).indexOf(s.themeMode).coerceAtLeast(0),
+                        { i -> vm.updateSettings { it.copy(themeMode = listOf(ThemeMode.DARK, ThemeMode.LIGHT, ThemeMode.SYSTEM)[i]) } })
+                    Spacer(Modifier.height(6.dp))
+                    if (Build.VERSION.SDK_INT >= 31) SwitchRow("Wallpaper colours", "Use Android dynamic colour", s.dynamicColor) { v -> vm.updateSettings { it.copy(dynamicColor = v) } }
+                    SwitchRow("Haptics", "Buzz when a set is completed", s.haptics) { v -> vm.updateSettings { it.copy(haptics = v) } }
+                    SwitchRow("Keep screen on", "During workouts", s.keepScreenOn) { v -> vm.updateSettings { it.copy(keepScreenOn = v) } }
+                    SwitchRow("Rest timer alert", "Notify when rest ends, even with the screen off", s.restTimerAlerts) { v -> vm.updateSettings { it.copy(restTimerAlerts = v) } }
+                }
+            }
+            Muted("FitTrack 0.2 · personal build · all data stored on this device", style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.fillMaxWidth(), )
         }
     }
 }
 
+private fun initials(name: String?): String =
+    name?.trim()?.split(Regex("\\s+"))?.filter { it.isNotEmpty() }?.take(2)?.joinToString("") { it.first().uppercase() }?.ifEmpty { null } ?: "Me"
+
 @Composable
-private fun NavRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+private fun SettingsGroup(title: String, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Column {
+        Muted(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp, bottom = 6.dp, top = 4.dp))
+        AppCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp), content = content)
+    }
+}
+
+@Composable
+private fun NavRow(icon: ImageVector, title: String, subtitle: String, tint: Color, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        com.fittrack.ui.components.IconBubble(icon, tint, size = 42.dp)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(title, style = MaterialTheme.typography.titleSmall)
             Muted(subtitle, style = MaterialTheme.typography.bodySmall)
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(Modifier.size(30.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+        }
     }
 }
 
