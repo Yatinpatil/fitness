@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,20 +50,28 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.fittrack.AppContainer
 import com.fittrack.data.coach.CoachModels
+import com.fittrack.data.coach.LlmProvider
+import com.fittrack.data.coach.endpoint
+import com.fittrack.data.coach.llmProvider
+import com.fittrack.data.coach.withEndpoint
 import com.fittrack.data.db.CoachConversationEntity
 import com.fittrack.data.prefs.AppSettings
 import com.fittrack.data.prefs.CoachKeyStore
+import com.fittrack.data.prefs.LlmEndpoint
 import com.fittrack.ui.components.AppCard
 import com.fittrack.ui.components.AppScaffold
+import com.fittrack.ui.components.ChipSelector
 import com.fittrack.ui.components.ConfirmDialog
 import com.fittrack.ui.components.EmptyState
 import com.fittrack.ui.components.Muted
 import com.fittrack.ui.components.NumberField
 import com.fittrack.ui.navigation.appViewModel
 import com.fittrack.ui.profile.SwitchRow
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.ZoneId
@@ -70,13 +80,17 @@ import java.util.Locale
 
 data class CoachSettingsState(
     val settings: AppSettings = AppSettings(),
+    /** Key for the selected provider. */
     val apiKey: String? = null,
     val requestsToday: Int = 0,
     val costMonth: Double = 0.0,
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class CoachSettingsViewModel(private val c: AppContainer) : ViewModel() {
-    val state = combine(c.settings.settings, c.coach.apiKey, c.coach.requestsToday(), c.coach.costThisMonth()) { s, k, n, cost ->
+    private val key = c.settings.settings.flatMapLatest { s -> c.coach.apiKey(s.llmProvider) }
+
+    val state = combine(c.settings.settings, key, c.coach.requestsToday(), c.coach.costThisMonth()) { s, k, n, cost ->
         CoachSettingsState(s, k, n, cost)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CoachSettingsState())
 
@@ -84,8 +98,23 @@ class CoachSettingsViewModel(private val c: AppContainer) : ViewModel() {
     val test = MutableStateFlow<Pair<Boolean, String>?>(null)
     val testing = MutableStateFlow(false)
 
+    /** Non-null while the model picker is open. */
+    val models = MutableStateFlow<List<String>?>(null)
+    val loadingModels = MutableStateFlow(false)
+    val modelsError = MutableStateFlow<String?>(null)
+
+    private fun clearChecks() { test.value = null; modelsError.value = null }
+
     fun update(t: (AppSettings) -> AppSettings) = viewModelScope.launch { c.settings.update(t) }
-    fun setKey(k: String?) = viewModelScope.launch { c.coach.setApiKey(k); test.value = null }
+
+    fun setProvider(p: LlmProvider) = viewModelScope.launch { c.settings.update { it.copy(coachProvider = p.id) }; clearChecks() }
+
+    fun setEndpoint(p: LlmProvider, t: (LlmEndpoint) -> LlmEndpoint) = viewModelScope.launch {
+        c.settings.update { s -> s.withEndpoint(p, t(s.endpoint(p))) }
+        test.value = null
+    }
+
+    fun setKey(p: LlmProvider, k: String?) = viewModelScope.launch { c.coach.setApiKey(p, k); clearChecks() }
 
     fun testConnection() = viewModelScope.launch {
         testing.value = true
@@ -94,10 +123,31 @@ class CoachSettingsViewModel(private val c: AppContainer) : ViewModel() {
         testing.value = false
     }
 
+    fun loadModels() = viewModelScope.launch {
+        loadingModels.value = true
+        modelsError.value = null
+        c.coach.provider.listModels().fold({ models.value = it }, { modelsError.value = it.message ?: "Couldn't load models." })
+        loadingModels.value = false
+    }
+
+    fun closeModels() { models.value = null }
+
     fun deleteAllChats() = viewModelScope.launch { c.coach.deleteAllConversations() }
 }
 
 private fun usd(v: Double) = "$" + String.format(Locale.US, "%.2f", v)
+
+private fun validUrl(u: String) = u.isEmpty() || u.startsWith("https://") || u.startsWith("http://")
+
+/** Warning for unencrypted addresses outside this device. */
+private fun httpWarning(u: String): String? {
+    if (!u.startsWith("http://")) return null
+    val host = u.removePrefix("http://").substringBefore('/').substringBefore(':')
+    return if (host in setOf("localhost", "127.0.0.1", "10.0.2.2")) null
+    else "Plain http isn't encrypted, and your key and data travel as-is. Use it only on your own network."
+}
+
+private fun priceText(v: Double?) = v?.let { String.format(Locale.US, "%.4f", it).trimEnd('0').trimEnd('.') } ?: ""
 
 @Composable
 fun CoachSettingsScreen(onBack: () -> Unit) {
@@ -105,11 +155,17 @@ fun CoachSettingsScreen(onBack: () -> Unit) {
     val st by vm.state.collectAsState()
     val test by vm.test.collectAsState()
     val testing by vm.testing.collectAsState()
+    val models by vm.models.collectAsState()
+    val loadingModels by vm.loadingModels.collectAsState()
+    val modelsError by vm.modelsError.collectAsState()
     val s = st.settings
-    var keyInput by remember { mutableStateOf("") }
-    var replacing by remember { mutableStateOf(false) }
+    val p = s.llmProvider
+    val ep = s.endpoint(p)
+    var keyInput by remember(p) { mutableStateOf("") }
+    var replacing by remember(p) { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmRemoveKey by remember { mutableStateOf(false) }
+    val canCall = st.apiKey != null || !p.keyRequired
 
     AppScaffold("Coach settings", onBack = onBack) { pad ->
         Column(
@@ -117,13 +173,34 @@ fun CoachSettingsScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             AppCard {
-                SwitchRow("Use the AI coach", "Answers questions, builds workouts and logs what you describe. Needs internet.", s.coachEnabled) { v ->
-                    vm.update { it.copy(coachEnabled = v) }
-                }
+                SwitchRow("Use the AI coach", "Answers questions, builds workouts, logs what you describe and estimates meals from photos. Needs internet.",
+                    s.coachEnabled) { v -> vm.update { it.copy(coachEnabled = v) } }
             }
 
             AppCard {
-                Text("Anthropic API key", style = MaterialTheme.typography.titleMedium)
+                Text("AI provider", style = MaterialTheme.typography.titleMedium)
+                Muted("Keys and models are saved per provider, so you can switch back and forth.", style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(8.dp))
+                ChipSelector(LlmProvider.entries, setOf(p), { it.label }, { vm.setProvider(it) })
+            }
+
+            AppCard {
+                if (p == LlmProvider.CUSTOM) {
+                    Text("Server", style = MaterialTheme.typography.titleMedium)
+                    var url by remember(p, ep.baseUrl) { mutableStateOf(ep.baseUrl) }
+                    OutlinedTextField(
+                        value = url, onValueChange = { url = it.trim() }, singleLine = true, label = { Text("Server address") },
+                        placeholder = { Text("http://192.168.1.20:11434/v1") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Muted(httpWarning(url) ?: "The part before /chat/completions, usually ending in /v1.",
+                            style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { vm.setEndpoint(p) { it.copy(baseUrl = url) } }, enabled = url != ep.baseUrl && validUrl(url)) { Text("Save") }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                Text(if (p.keyRequired) "${p.label} API key" else "API key (optional)", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(4.dp))
                 val key = st.apiKey
                 if (key != null && !replacing) {
@@ -135,20 +212,21 @@ fun CoachSettingsScreen(onBack: () -> Unit) {
                 } else {
                     OutlinedTextField(
                         value = keyInput, onValueChange = { keyInput = it.trim() }, singleLine = true,
-                        label = { Text("sk-ant-…") }, visualTransformation = PasswordVisualTransformation(),
+                        label = { Text(p.keyHint) }, visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth(),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                        Button(onClick = { vm.setKey(keyInput); replacing = false; keyInput = "" }, enabled = keyInput.length > 20) { Text("Save key") }
+                        Button(onClick = { vm.setKey(p, keyInput); replacing = false; keyInput = "" },
+                            enabled = keyInput.length >= if (p.keyRequired) 16 else 1) { Text("Save key") }
                         if (replacing) TextButton(onClick = { replacing = false }) { Text("Cancel") }
                     }
                 }
                 Muted(
-                    "Create one at console.anthropic.com → API keys. It's stored only on this phone, isn't in backups or exports, " +
-                        "and usage is billed to your Anthropic account.",
+                    p.keyHelp + " The key is stored only on this phone and isn't in backups or exports." +
+                        if (p == LlmProvider.CUSTOM) "" else " Usage is billed to your ${p.label} account.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp),
                 )
-                if (key != null) {
+                if (canCall) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                         OutlinedButton(onClick = { vm.testConnection() }, enabled = !testing) { Text(if (testing) "Checking…" else "Test connection") }
                     }
@@ -161,29 +239,52 @@ fun CoachSettingsScreen(onBack: () -> Unit) {
 
             AppCard {
                 Text("Model", style = MaterialTheme.typography.titleMedium)
-                CoachModels.options.forEach { o ->
-                    Row(Modifier.fillMaxWidth().clickable { vm.update { it.copy(coachModel = o.id) } }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = s.coachModel == o.id, onClick = { vm.update { it.copy(coachModel = o.id) } })
-                        Column {
-                            Text(o.label)
-                            Muted(o.blurb, style = MaterialTheme.typography.bodySmall)
+                if (p == LlmProvider.ANTHROPIC) {
+                    CoachModels.options.forEach { o ->
+                        Row(Modifier.fillMaxWidth().clickable { vm.update { it.copy(coachModel = o.id) } }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = s.coachModel == o.id, onClick = { vm.update { it.copy(coachModel = o.id) } })
+                            Column {
+                                Text(o.label)
+                                Muted(o.blurb, style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
-                }
-                Spacer(Modifier.height(8.dp))
-                Text("Thinking depth", style = MaterialTheme.typography.titleSmall)
-                Spacer(Modifier.height(6.dp))
-                val depths = listOf("low" to "Quick", "medium" to "Balanced", "high" to "Thorough")
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    depths.forEachIndexed { i, (id, label) ->
-                        SegmentedButton(
-                            selected = s.coachEffort == id, onClick = { vm.update { it.copy(coachEffort = id) } },
-                            shape = SegmentedButtonDefaults.itemShape(i, depths.size),
-                        ) { Text(label) }
+                } else {
+                    var model by remember(p, ep.model) { mutableStateOf(ep.model) }
+                    OutlinedTextField(
+                        value = model, onValueChange = { model = it.trim() }, singleLine = true, label = { Text("Model name") },
+                        placeholder = { Text("Choose below or type it") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                        OutlinedButton(onClick = { vm.loadModels() }, enabled = canCall && !loadingModels) {
+                            Text(if (loadingModels) "Loading…" else "Choose from your account")
+                        }
+                        if (model != ep.model) TextButton(onClick = { vm.setEndpoint(p) { it.copy(model = model) } }) { Text("Save") }
                     }
+                    modelsError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp)) }
+                    Muted(
+                        if (!p.photos) "Photo meal estimates aren't available with ${p.label}; everything else works."
+                        else "For photo meal estimates, pick a model that accepts images. A capable model gives better plans; small local models may struggle with the reply format.",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp),
+                    )
                 }
-                Muted("Deeper thinking gives more careful answers but is slower and costs more.", style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 4.dp))
+                if (p == LlmProvider.ANTHROPIC || p.effort) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Thinking depth", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(6.dp))
+                    val depths = listOf("low" to "Quick", "medium" to "Balanced", "high" to "Thorough")
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        depths.forEachIndexed { i, (id, label) ->
+                            SegmentedButton(
+                                selected = s.coachEffort == id, onClick = { vm.update { it.copy(coachEffort = id) } },
+                                shape = SegmentedButtonDefaults.itemShape(i, depths.size),
+                            ) { Text(label) }
+                        }
+                    }
+                    Muted("Deeper thinking gives more careful answers but is slower and costs more." +
+                        if (p == LlmProvider.OPENAI) " Used by reasoning models; ignored by others." else "",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                }
             }
 
             AppCard {
@@ -197,10 +298,32 @@ fun CoachSettingsScreen(onBack: () -> Unit) {
                     NumberField(budget, { v -> budget = v; v.toDoubleOrNull()?.takeIf { it in 0.5..500.0 }?.let { d -> vm.update { it.copy(coachMonthlyBudgetUsd = d) } } },
                         "Monthly budget", Modifier.weight(1f), suffix = "USD")
                 }
+                if (p != LlmProvider.ANTHROPIC) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(if (p == LlmProvider.CUSTOM) "Prices (optional)" else "${p.label} prices (optional)", style = MaterialTheme.typography.titleSmall)
+                    var pin by remember(p, ep.priceInPerM) { mutableStateOf(priceText(ep.priceInPerM)) }
+                    var pout by remember(p, ep.priceOutPerM) { mutableStateOf(priceText(ep.priceOutPerM)) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                        NumberField(pin, { v -> pin = v; vm.setEndpoint(p) { it.copy(priceInPerM = v.toDoubleOrNull()) } },
+                            "Input", Modifier.weight(1f), suffix = "$/1M")
+                        NumberField(pout, { v -> pout = v; vm.setEndpoint(p) { it.copy(priceOutPerM = v.toDoubleOrNull()) } },
+                            "Output", Modifier.weight(1f), suffix = "$/1M")
+                    }
+                    Muted(
+                        if (p == LlmProvider.OPENROUTER) "OpenRouter reports each request's real cost, so you can leave these empty."
+                        else if (p == LlmProvider.CUSTOM) "Only for paid gateways, in US dollars per million tokens. A server you run yourself costs nothing; leave these empty."
+                        else "From ${p.label}'s price page, in US dollars per million tokens. Leave empty and cost isn't counted; the daily message limit still applies.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
                 Spacer(Modifier.height(6.dp))
                 Text("Today: ${st.requestsToday} of ${s.coachDailyLimit} messages · This month ≈ ${usd(st.costMonth)} of ${usd(s.coachMonthlyBudgetUsd)}",
                     style = MaterialTheme.typography.bodyMedium)
-                Muted("Estimated from token counts at list prices. Your Anthropic console shows the exact bill.", style = MaterialTheme.typography.bodySmall)
+                Muted(
+                    if (p == LlmProvider.ANTHROPIC) "Estimated from token counts at list prices. Your Anthropic console shows the exact bill."
+                    else "Estimated from token counts. Your provider's dashboard shows the exact bill.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
 
             AppCard {
@@ -209,7 +332,7 @@ fun CoachSettingsScreen(onBack: () -> Unit) {
                     "With each message: your goals, schedule, equipment and restrictions; the exercises that fit them; this and next week's plan; " +
                         "workouts and activity from the last two weeks (plus 4-week averages); check-ins and sleep from the last week; recent weight; your goals; " +
                         "habits and water today; and, when food logging is on, the food list and your meals from the last week. " +
-                        "Meal photos are sent only when you ask for a photo estimate. " +
+                        "Meal photos are sent only when you ask for a photo estimate. Everything goes only to the provider you picked above. " +
                         "Your name isn't sent. The app checks every suggestion against your restrictions and equipment, and nothing changes until you confirm it.",
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -221,28 +344,59 @@ fun CoachSettingsScreen(onBack: () -> Unit) {
                 TextButton(onClick = { confirmDelete = true }) { Text("Delete all chats", color = MaterialTheme.colorScheme.error) }
             }
 
-            AppCard {
-                Text("Advanced", style = MaterialTheme.typography.titleMedium)
-                var url by remember(s.coachBaseUrl) { mutableStateOf(s.coachBaseUrl) }
-                OutlinedTextField(
-                    value = url, onValueChange = { url = it.trim() }, singleLine = true, label = { Text("API base URL") },
-                    placeholder = { Text("https://api.anthropic.com") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Muted("Leave empty unless you route requests through your own proxy.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { vm.update { it.copy(coachBaseUrl = url) } }, enabled = url != s.coachBaseUrl &&
-                        (url.isEmpty() || url.startsWith("https://") || url.startsWith("http://localhost") || url.startsWith("http://127.0.0.1") || url.startsWith("http://10.0.2.2"))) {
-                        Text("Save")
+            if (p != LlmProvider.CUSTOM) {
+                AppCard {
+                    Text("Advanced", style = MaterialTheme.typography.titleMedium)
+                    var url by remember(p, ep.baseUrl) { mutableStateOf(ep.baseUrl) }
+                    OutlinedTextField(
+                        value = url, onValueChange = { url = it.trim() }, singleLine = true, label = { Text("${p.label} API address") },
+                        placeholder = { Text(p.defaultBaseUrl) }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Muted(httpWarning(url) ?: "Leave empty unless you route requests through your own proxy or gateway.",
+                            style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { vm.setEndpoint(p) { it.copy(baseUrl = url) } }, enabled = url != ep.baseUrl && validUrl(url)) { Text("Save") }
                     }
                 }
             }
         }
     }
+    models?.let { list ->
+        ModelPicker(list, ep.model, onPick = { m -> vm.setEndpoint(p) { it.copy(model = m) }; vm.closeModels() }, onDismiss = vm::closeModels)
+    }
     if (confirmDelete) ConfirmDialog("Delete all chats?", "Every coach conversation is removed from this phone.", "Delete",
         onConfirm = { vm.deleteAllChats() }, onDismiss = { confirmDelete = false }, destructive = true)
-    if (confirmRemoveKey) ConfirmDialog("Remove API key?", "The coach stops working until you add a key again.", "Remove",
-        onConfirm = { vm.setKey(null) }, onDismiss = { confirmRemoveKey = false }, destructive = true)
+    if (confirmRemoveKey) ConfirmDialog("Remove ${p.label} API key?", "The coach stops working with ${p.label} until you add a key again.", "Remove",
+        onConfirm = { vm.setKey(p, null) }, onDismiss = { confirmRemoveKey = false }, destructive = true)
+}
+
+/** Searchable list of the models a key can use. */
+@Composable
+private fun ModelPicker(models: List<String>, current: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    var q by remember { mutableStateOf("") }
+    val shown = models.filter { q.isBlank() || q.lowercase() in it.lowercase() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Choose a model") },
+        text = {
+            Column {
+                OutlinedTextField(q, { q = it }, singleLine = true, label = { Text("Search ${models.size} models") }, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(6.dp))
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(shown, key = { it }) { m ->
+                        Row(Modifier.fillMaxWidth().clickable { onPick(m) }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = m == current, onClick = { onPick(m) })
+                            Spacer(Modifier.width(4.dp))
+                            Text(m, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+                if (shown.isEmpty()) Muted("No match. Close this and type the name instead.", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
 }
 
 // ---------------------------------------------------------------------------------------------- history

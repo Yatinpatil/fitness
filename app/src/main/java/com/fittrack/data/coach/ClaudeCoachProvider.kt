@@ -30,7 +30,6 @@ import com.fittrack.domain.coach.CoachTask
 import com.fittrack.domain.coach.CoachTurn
 import com.fittrack.domain.coach.CoachUsage
 import com.fittrack.domain.coach.FailureKind
-import com.fittrack.domain.coach.FitnessCoachProvider
 import com.fittrack.domain.coach.PhotoCall
 import com.fittrack.domain.nutrition.PhotoPrompt
 import com.fittrack.domain.nutrition.PhotoReply
@@ -79,7 +78,7 @@ object CoachModels {
     }
 }
 
-class ClaudeCoachProvider(private val config: suspend () -> ClaudeConfig?) : FitnessCoachProvider {
+class ClaudeCoachProvider(private val config: suspend () -> ClaudeConfig?) : CoachBackend {
     @Volatile private var cached: Pair<String, AnthropicClient>? = null
 
     private fun client(cfg: ClaudeConfig): AnthropicClient {
@@ -223,8 +222,11 @@ class ClaudeCoachProvider(private val config: suspend () -> ClaudeConfig?) : Fit
         }
     }
 
+    /** Claude models are picked from [CoachModels.options]. */
+    override suspend fun listModels(): Result<List<String>> = Result.success(CoachModels.options.map { it.id })
+
     /** Checks the key and model without spending tokens (Models API). */
-    suspend fun testConnection(): Result<String> {
+    override suspend fun testConnection(): Result<String> {
         val cfg = config() ?: return Result.failure(IllegalStateException("Add an API key first."))
         return withContext(Dispatchers.IO) {
             try {

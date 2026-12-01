@@ -84,6 +84,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.health.connect)
     implementation(libs.anthropic.java)
+    implementation(libs.okhttp)
     implementation(libs.work.runtime)
     implementation(libs.kotlin.reflect)
 

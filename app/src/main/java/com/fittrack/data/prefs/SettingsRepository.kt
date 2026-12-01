@@ -16,6 +16,18 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 import java.time.LocalTime
 
+/**
+ * One provider's endpoint. Prices are USD per million tokens, entered by the person, and only feed the spend estimate
+ * and monthly budget; null = cost not estimated.
+ */
+@Serializable
+data class LlmEndpoint(
+    val model: String = "",
+    val baseUrl: String = "",
+    val priceInPerM: Double? = null,
+    val priceOutPerM: Double? = null,
+)
+
 @Serializable
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.DARK,
@@ -62,6 +74,10 @@ data class AppSettings(
     val coachMonthlyBudgetUsd: Double = 10.0,
     /** Blank = Anthropic's API. Set to use your own proxy. */
     val coachBaseUrl: String = "",
+    /** Which AI provider answers (see LlmProvider ids). coachModel/coachBaseUrl above are Anthropic's settings. */
+    val coachProvider: String = "anthropic",
+    /** Model, base URL and optional prices for each non-Anthropic provider, by provider id. */
+    val coachEndpoints: Map<String, LlmEndpoint> = emptyMap(),
 
     /** Food logging (optional module). Off hides it everywhere; logged meals are kept. */
     val nutritionEnabled: Boolean = true,

@@ -79,6 +79,7 @@ import kotlin.math.roundToInt
 
 data class PhotoMealState(
     val coachReady: Boolean = true,
+    val providerLabel: String? = null,
     val photoPath: String? = null,
     val bytes: ByteArray? = null,
     val preview: Bitmap? = null,
@@ -96,7 +97,7 @@ class PhotoMealViewModel(private val c: AppContainer, private val date: LocalDat
     /** True once the photo was handed to the editor; otherwise it's deleted when the screen closes. */
     private var handedOver = false
 
-    init { viewModelScope.launch { state.update { it.copy(coachReady = c.coach.status.first().ready) } } }
+    init { viewModelScope.launch { val st = c.coach.status.first(); state.update { it.copy(coachReady = st.ready, providerLabel = st.provider.label) } } }
 
     fun picked(uri: Uri) = viewModelScope.launch {
         state.update { it.copy(busy = true, problem = null) }
@@ -164,7 +165,7 @@ fun PhotoMealScreen(
     AppScaffold("Meal from a photo", onBack = onBack) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (!s.coachReady || s.needsSetup) {
-                Banner("Photo estimates use the AI coach. Add your Anthropic API key in coach settings to use them.", Tone.WARNING, Icons.Filled.Info,
+                Banner(s.problem?.takeIf { s.needsSetup } ?: "Photo estimates use the AI coach. Pick a provider and add your API key in coach settings.", Tone.WARNING, Icons.Filled.Info,
                     onClick = onCoachSettings)
             }
             val preview = s.preview
@@ -212,12 +213,12 @@ fun PhotoMealScreen(
                         Text(if (s.result == null) "Estimate nutrition" else "Estimate again")
                     }
                     if (s.result == null) {
-                        Muted("The photo and your food list go to Claude using your coach key. Usually a few US cents per photo; it counts toward " +
-                            "your coach limits.", style = MaterialTheme.typography.labelSmall)
+                        Muted("The photo and your food list go to your coach's AI provider${s.providerLabel?.let { " ($it)" } ?: ""} using your key. " +
+                            "Usually a few US cents per photo; it counts toward your coach limits.", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
-            s.problem?.let { Banner(it, Tone.WARNING, Icons.Filled.Info) }
+            s.problem?.takeIf { !s.needsSetup }?.let { Banner(it, Tone.WARNING, Icons.Filled.Info) }
             s.result?.takeIf { it.isFood && it.items.isNotEmpty() }?.let { r -> EstimateCard(r, s.costUsd, attach, onReview = { vm.handOver(); onReview() }) }
         }
     }
@@ -306,5 +307,5 @@ private fun EstimateCard(r: PhotoEstimate, cost: Double?, attach: Boolean, onRev
     Muted("Estimates from a photo are rough, especially for oil, ghee and portion size. Check the amounts on the next screen; you can change any of them.",
         style = MaterialTheme.typography.labelSmall)
     com.fittrack.ui.components.BigButton(if (attach) "Add to meal" else "Review & save", onReview)
-    cost?.let { Muted("This estimate cost about $" + String.format(Locale.US, "%.3f", it) + ".", style = MaterialTheme.typography.labelSmall) }
+    cost?.takeIf { it > 0 }?.let { Muted("This estimate cost about $" + String.format(Locale.US, "%.3f", it) + ".", style = MaterialTheme.typography.labelSmall) }
 }

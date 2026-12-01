@@ -49,7 +49,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -61,8 +63,17 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
-data class CoachStatus(val enabled: Boolean, val hasKey: Boolean, val model: String) {
-    val ready get() = enabled && hasKey
+/** [configured] = key (where needed), server address and model are all set for the selected [provider]. */
+data class CoachStatus(val enabled: Boolean, val configured: Boolean, val model: String, val provider: LlmProvider = LlmProvider.ANTHROPIC) {
+    val ready get() = enabled && configured
+
+    /** "Claude Opus 5.5", "OpenAI · gpt-…", or just the model for a self-hosted server. */
+    val modelLabel: String get() = when {
+        model.isBlank() -> provider.label
+        provider == LlmProvider.ANTHROPIC -> CoachModels.label(model)
+        provider == LlmProvider.CUSTOM -> model
+        else -> "${provider.label} · $model"
+    }
 }
 
 sealed interface PhotoOutcome {
@@ -91,19 +102,53 @@ class CoachRepository(
     private val zone: ZoneId get() = ZoneId.systemDefault()
     private val dayFmt = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 
-    val provider = ClaudeCoachProvider {
-        val key = keys.get() ?: return@ClaudeCoachProvider null
+    private val claude = ClaudeCoachProvider {
+        val key = keys.get(LlmProvider.ANTHROPIC.id) ?: return@ClaudeCoachProvider null
         val s = settings.get()
         ClaudeConfig(key, s.coachModel.ifBlank { CoachModels.DEFAULT }, s.coachEffort, s.coachBaseUrl)
     }
+
+    private val openAi = OpenAiCoachProvider {
+        val s = settings.get()
+        val p = s.llmProvider
+        if (!p.openAiCompatible) return@OpenAiCoachProvider null
+        val e = s.endpoint(p)
+        val key = keys.get(p.id)
+        val base = e.baseUrlFor(p)
+        if ((p.keyRequired && key == null) || base.isBlank()) return@OpenAiCoachProvider null
+        OpenAiConfig(p, key, base, e.model.trim(), s.coachEffort, e.priceInPerM, e.priceOutPerM)
+    }
+
+    /** Claude through Anthropic's SDK, everything else through the OpenAI-compatible client; chosen per request. */
+    val provider: CoachBackend = SwitchingCoachProvider(claude, openAi) { settings.get().llmProvider }
 
     private val _busy = MutableStateFlow<Set<String>>(emptySet())
     /** Conversations with a request in flight. */
     val busy: StateFlow<Set<String>> = _busy
 
-    val status: Flow<CoachStatus> = combine(settings.settings, keys.apiKey) { s, k -> CoachStatus(s.coachEnabled, k != null, s.coachModel) }
-    val apiKey: Flow<String?> = keys.apiKey
-    suspend fun setApiKey(k: String?) = keys.set(k)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val status: Flow<CoachStatus> = settings.settings.flatMapLatest { s ->
+        val p = s.llmProvider
+        keys.apiKey(p.id).map { k ->
+            val e = s.endpoint(p)
+            CoachStatus(s.coachEnabled, (k != null || !p.keyRequired) && e.model.isNotBlank() && e.baseUrlFor(p).isNotBlank(), e.model, p)
+        }
+    }
+
+    fun apiKey(p: LlmProvider): Flow<String?> = keys.apiKey(p.id)
+    suspend fun setApiKey(p: LlmProvider, k: String?) = keys.set(p.id, k)
+
+    /** Why the coach can't run yet, in words, or null when it's set up. */
+    private suspend fun setupProblem(s: AppSettings): String? {
+        val p = s.llmProvider
+        val e = s.endpoint(p)
+        return when {
+            p.keyRequired && keys.get(p.id) == null -> "Add your ${p.label} API key in coach settings."
+            e.baseUrlFor(p).isBlank() -> "Add your server's address in coach settings."
+            e.model.isBlank() -> "Pick a ${p.label} model in coach settings."
+            else -> null
+        }
+    }
 
     val conversations: Flow<List<CoachConversationEntity>> = dao.observeConversations()
     fun messages(conversationId: String): Flow<List<CoachMessageEntity>> = dao.observeMessages(conversationId)
@@ -142,8 +187,7 @@ class CoachRepository(
             val s = settings.get()
             val problem = when {
                 !s.coachEnabled -> FailureKind.NOT_CONFIGURED to "The coach is turned off. Turn it on in coach settings."
-                keys.get() == null -> FailureKind.NOT_CONFIGURED to "Add your Anthropic API key in coach settings to use the coach."
-                else -> limitProblem(s)?.let { FailureKind.LIMIT_REACHED to it }
+                else -> setupProblem(s)?.let { FailureKind.NOT_CONFIGURED to it } ?: limitProblem(s)?.let { FailureKind.LIMIT_REACHED to it }
             }
             if (problem != null) { notice(convId, problem.first, problem.second); return }
 
@@ -194,12 +238,15 @@ class CoachRepository(
     /** Estimates a meal from a JPEG. Uses the coach's key, model, limits and budget, and records usage like a chat message. */
     suspend fun analyzeMealPhoto(jpeg: ByteArray, mealLabel: String?, note: String): PhotoOutcome {
         val s = settings.get()
+        val setup = setupProblem(s)
+        val p = s.llmProvider
         val problem = when {
             !s.coachEnabled -> "Photo estimates use the AI coach, which is turned off. Turn it on in coach settings."
-            keys.get() == null -> "Photo estimates use the AI coach. Add your Anthropic API key in coach settings first."
+            setup != null -> "Photo estimates use the AI coach. $setup"
+            !p.photos -> "${p.label} can't read photos. Pick another provider for photo estimates in coach settings."
             else -> limitProblem(s)
         }
-        if (problem != null) return PhotoOutcome.Problem(problem, needsSetup = keys.get() == null || !s.coachEnabled)
+        if (problem != null) return PhotoOutcome.Problem(problem, needsSetup = setup != null || !s.coachEnabled || !p.photos)
         return try {
             val foods = nutrition.foodsOnce()
             val list = CoachContextFormatter.foodList(foods, "For photo estimates, use these ids and units exactly.")

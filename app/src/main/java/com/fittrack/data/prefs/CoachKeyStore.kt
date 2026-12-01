@@ -11,20 +11,22 @@ import kotlinx.coroutines.flow.map
 private val Context.coachKeyStore by preferencesDataStore(name = "coach_key")
 
 /**
- * The Anthropic API key, kept apart from [AppSettings] so JSON backups and CSV exports never include it.
- * It is entered by the user at runtime and never compiled into the app.
+ * API keys for the coach, one per provider, kept apart from [AppSettings] so JSON backups and CSV exports never
+ * include them. They are entered by the person at runtime and never compiled into the app.
  */
 class CoachKeyStore(private val context: Context) {
-    private val key = stringPreferencesKey("anthropic_api_key")
+    /** Anthropic keeps its original preference name so keys saved by earlier versions still work. */
+    private fun prefKey(provider: String) = stringPreferencesKey(if (provider == "anthropic") "anthropic_api_key" else "api_key_$provider")
 
-    val apiKey: Flow<String?> = context.coachKeyStore.data.map { it[key]?.takeIf { k -> k.isNotBlank() } }
+    fun apiKey(provider: String): Flow<String?> =
+        context.coachKeyStore.data.map { it[prefKey(provider)]?.takeIf { k -> k.isNotBlank() } }
 
-    suspend fun get(): String? = apiKey.first()
+    suspend fun get(provider: String): String? = apiKey(provider).first()
 
-    suspend fun set(value: String?) {
+    suspend fun set(provider: String, value: String?) {
         context.coachKeyStore.edit { prefs ->
             val v = value?.trim().orEmpty()
-            if (v.isEmpty()) prefs.remove(key) else prefs[key] = v
+            if (v.isEmpty()) prefs.remove(prefKey(provider)) else prefs[prefKey(provider)] = v
         }
     }
 

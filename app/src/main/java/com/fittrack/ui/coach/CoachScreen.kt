@@ -331,7 +331,7 @@ fun CoachScreen(
                     }
                     Muted(
                         listOfNotNull(
-                            s.status?.model?.let { CoachModels.label(it) },
+                            s.status?.modelLabel,
                             if (ready) "≈ ${usd(s.costMonth)} this month" else null,
                             CoachSafety.FOOTER,
                         ).joinToString(" · "),
@@ -399,7 +399,8 @@ private fun SetupCard(status: CoachStatus?, onSettings: () -> Unit) {
         Spacer(Modifier.height(4.dp))
         Muted(
             if (status?.enabled == false) "Turn it on in coach settings. Everything else in the app works without it."
-            else "The coach uses your own Anthropic API key. Add it in coach settings; it stays on this phone.",
+            else "Provider: ${status?.provider?.label ?: "not chosen"}. Add your API key and pick a model in coach settings; the key stays on this phone. " +
+                "You can use Anthropic Claude, OpenAI, Google Gemini, OpenRouter, Groq, Mistral, DeepSeek, xAI or your own OpenAI-compatible server.",
             style = MaterialTheme.typography.bodyMedium,
         )
         Spacer(Modifier.height(12.dp))
