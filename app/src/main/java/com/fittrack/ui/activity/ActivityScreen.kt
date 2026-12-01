@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SelfImprovement
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -54,6 +55,7 @@ import com.fittrack.data.db.ProfileEntity
 import com.fittrack.data.db.ReminderEventEntity
 import com.fittrack.data.db.WaterLogEntity
 import com.fittrack.data.prefs.AppSettings
+import com.fittrack.data.prefs.WaterContainer
 import com.fittrack.domain.Units
 import com.fittrack.domain.model.DataSource
 import com.fittrack.domain.model.ReminderAction
@@ -61,6 +63,8 @@ import com.fittrack.domain.model.ReminderType
 import com.fittrack.domain.nutrition.DayNutrition
 import com.fittrack.domain.nutrition.NutritionMath
 import com.fittrack.domain.planner.MovementBreaks
+import com.fittrack.domain.sleep.SleepMath
+import com.fittrack.domain.sleep.SleepSummary
 import com.fittrack.domain.readiness.ReadinessEngine
 import com.fittrack.domain.readiness.ReadinessLevel
 import com.fittrack.domain.review.ActivityMath
@@ -99,6 +103,7 @@ data class ActivityState(
     val events: List<ReminderEventEntity> = emptyList(),
     val checkIn: CheckInEntity? = null,
     val food: DayNutrition? = null,
+    val sleep: SleepSummary? = null,
 )
 
 class ActivityViewModel(private val c: AppContainer) : ViewModel() {
@@ -113,15 +118,18 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
         },
         combine(c.activity.water(today), c.nutrition.meals(today, today)) { w, m -> w to NutritionMath.day(today, m) },
         combine(c.activity.habits, c.activity.habitLogs(today, today)) { h, l -> h to l },
-        combine(c.activity.reminderEventsSince(startOfDay), c.activity.checkIn(today)) { e, ci -> e to ci },
-    ) { (p, s), (st, acts, mins), (water, food), (h, l), (ev, ci) ->
-        ActivityState(p, s, st, acts, mins, water, h.filter { today.dayOfWeek.value in it.days }, l, ev, ci, food)
+        combine(c.activity.reminderEventsSince(startOfDay), c.activity.checkIn(today), c.activity.sleep(today.minusDays(13), today)) { e, ci, sl ->
+            Triple(e, ci, SleepMath.summary(sl, today))
+        },
+    ) { (p, s), (st, acts, mins), (water, food), (h, l), (ev, ci, sleep) ->
+        ActivityState(p, s, st, acts, mins, water, h.filter { today.dayOfWeek.value in it.days }, l, ev, ci, food, sleep)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ActivityState())
 
     fun setSteps(v: Int?) = viewModelScope.launch { c.activity.setManualSteps(today, v) }
     fun save(a: ActivityLogEntity) = viewModelScope.launch { c.activity.saveActivity(a) }
     fun delete(id: String) = viewModelScope.launch { c.activity.deleteActivity(id) }
     fun addWater(ml: Int) = viewModelScope.launch { c.activity.addWater(ml) }
+    fun setContainers(list: List<WaterContainer>) = viewModelScope.launch { c.settings.update { it.copy(waterContainers = list) } }
     fun deleteWater(id: String) = viewModelScope.launch { c.activity.deleteWater(id) }
     fun tapHabit(id: String) = viewModelScope.launch { c.activity.tapHabit(id) }
     fun breakDone(title: String) = viewModelScope.launch { c.activity.logMovementBreak(2, title); messages.emit("Break logged. Nice.") }
@@ -139,7 +147,7 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
 @Composable
 fun ActivityScreen(
     onCheckIn: () -> Unit, onHabits: () -> Unit, onReminders: () -> Unit, onDescribe: () -> Unit,
-    onFood: () -> Unit, onLogMeal: () -> Unit,
+    onFood: () -> Unit, onLogMeal: () -> Unit, onPhotoMeal: () -> Unit, onSleep: () -> Unit,
 ) {
     val vm = appViewModel { ActivityViewModel(it) }
     val s by vm.state.collectAsState()
@@ -149,6 +157,7 @@ fun ActivityScreen(
     var editing by remember { mutableStateOf<ActivityLogEntity?>(null) }
     var stepsOpen by remember { mutableStateOf(false) }
     var waterOpen by remember { mutableStateOf(false) }
+    var containersOpen by remember { mutableStateOf(false) }
     var breakSeed by remember { mutableIntStateOf(-1) }
     LaunchedEffect(Unit) { vm.messages.collect { scope.launch { snack.showSnackbar(it) } } }
     val p = s.profile ?: return
@@ -183,6 +192,9 @@ fun ActivityScreen(
                         TextButton(onClick = { stepsOpen = true }) { Text(if (s.steps.any { it.source == DataSource.MANUAL }) "Edit manual" else "Enter manually") }
                     }
                     resolved?.distanceM?.let { Muted("Distance ${Units.formatDistance(it, p.unitSystem)}", style = MaterialTheme.typography.labelSmall) }
+                    resolved?.activeKcal?.takeIf { it > 0 }?.let {
+                        Muted("Active calories ≈ ${Units.grouped(it.toInt())} kcal (your device's estimate via Health Connect)", style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
             item { MovementCard(s, breakSeed, onTakeBreak = { breakSeed = (breakSeed + 1).coerceAtLeast(LocalTime.now().minute) },
@@ -196,9 +208,12 @@ fun ActivityScreen(
                     if (goal != null) ProgressLine("Today", total / goal.toFloat(), "${Units.grouped(total)} / ${Units.grouped(goal)} ml")
                     else Muted("${Units.grouped(total)} ml today · no target set (that's fine)")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                        val pad = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                        listOf(150, 250, 500).forEach { ml -> FilledTonalButton(onClick = { vm.addWater(ml) }, contentPadding = pad) { Text("+$ml ml") } }
+                        val pad = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                        s.settings.waterContainers.forEach { wc ->
+                            FilledTonalButton(onClick = { vm.addWater(wc.ml) }, contentPadding = pad) { Text("${wc.name} · ${wc.ml} ml") }
+                        }
                         OutlinedButton(onClick = { waterOpen = true }, contentPadding = pad) { Text("Other") }
+                        TextButton(onClick = { containersOpen = true }) { Text("Edit") }
                     }
                     if (s.water.isNotEmpty()) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
@@ -211,7 +226,7 @@ fun ActivityScreen(
                     }
                 }
             }
-            if (s.settings.nutritionEnabled) item { FoodCard(s.food, p, onFood, onLogMeal) }
+            if (s.settings.nutritionEnabled) item { FoodCard(s.food, p, onFood, onLogMeal, onPhotoMeal) }
             item {
                 AppCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -226,6 +241,23 @@ fun ActivityScreen(
                                 label = { Text(if (h.targetPerDay > 1) "${h.name} $count/${h.targetPerDay}" else h.name) })
                         }
                     }
+                }
+            }
+            item {
+                AppCard(onClick = onSleep) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Sleep", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        TextButton(onClick = onSleep) { Text(if (s.sleep?.lastNight == null) "Log last night" else "Open") }
+                    }
+                    val sl = s.sleep
+                    val last = sl?.lastNight
+                    Muted(
+                        listOfNotNull(
+                            last?.let { "Last night ${SleepMath.label(it.durationMin)}" } ?: "Last night not logged",
+                            sl?.avg7?.let { "7-night average ${SleepMath.label((it * 60).toInt())}" },
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
             item {
@@ -263,13 +295,49 @@ fun ActivityScreen(
         decimal = false, help = "Health Connect data, when available, is shown instead of manual entries.",
         onSave = { vm.setSteps(it.toInt()) }, onDismiss = { stepsOpen = false })
     if (waterOpen) ValueDialog("Add water", "Amount", suffix = "ml", decimal = false, onSave = { vm.addWater(it.toInt()) }, onDismiss = { waterOpen = false })
+    if (containersOpen) WaterContainersDialog(s.settings.waterContainers, onSave = vm::setContainers, onDismiss = { containersOpen = false })
+}
+
+/** Your own cups and bottles for one-tap water logging (spec §6.10 "custom containers"). */
+@Composable
+private fun WaterContainersDialog(initial: List<WaterContainer>, onSave: (List<WaterContainer>) -> Unit, onDismiss: () -> Unit) {
+    var list by remember { mutableStateOf(initial) }
+    var name by remember { mutableStateOf("") }
+    var ml by remember { mutableStateOf("") }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Water containers") },
+        text = {
+            Column {
+                list.forEachIndexed { i, wc ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${wc.name} · ${wc.ml} ml", modifier = Modifier.weight(1f))
+                        IconButton(onClick = { list = list.filterIndexed { j, _ -> j != i } }) { Icon(Icons.Filled.Close, "Remove ${wc.name}") }
+                    }
+                }
+                if (list.size < 6) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.weight(1.3f))
+                        com.fittrack.ui.components.NumberField(ml, { ml = it }, "ml", Modifier.weight(1f), decimal = false)
+                    }
+                    TextButton(
+                        enabled = name.isNotBlank() && (ml.toIntOrNull() ?: 0) in 20..3000,
+                        onClick = { list = list + WaterContainer(name.trim().take(20), ml.toInt()); name = ""; ml = "" },
+                    ) { Text("Add") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(list); onDismiss() }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
-private fun FoodCard(day: DayNutrition?, p: ProfileEntity, onOpen: () -> Unit, onLog: () -> Unit) {
+private fun FoodCard(day: DayNutrition?, p: ProfileEntity, onOpen: () -> Unit, onLog: () -> Unit, onPhoto: () -> Unit) {
     AppCard(onClick = onOpen) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Food", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            IconButton(onClick = onPhoto) { Icon(Icons.Filled.PhotoCamera, "Meal from a photo", tint = MaterialTheme.colorScheme.primary) }
             TextButton(onClick = onLog) { Text("Log meal") }
         }
         when {

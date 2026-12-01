@@ -311,6 +311,10 @@ data class DailyStepsEntity(
     val steps: Int,
     val distanceM: Double? = null,
     val updatedAt: Instant = Instant.now(),
+    /** Health Connect only (schema 4): active calories as reported by the source app, an estimate. */
+    val activeKcal: Double? = null,
+    /** Health Connect only: steps per clock hour, 24 comma-separated values. Used for sedentary time. */
+    val hourly: String? = null,
 )
 
 @Serializable

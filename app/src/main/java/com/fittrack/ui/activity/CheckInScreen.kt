@@ -35,11 +35,26 @@ import com.fittrack.ui.navigation.appViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import com.fittrack.domain.sleep.SleepMath
+import kotlin.math.roundToInt
 
 class CheckInViewModel(private val c: AppContainer) : ViewModel() {
     private val today = LocalDate.now()
     val draft = MutableStateFlow(CheckInEntity(date = today))
-    init { viewModelScope.launch { c.activity.checkInOnce(today)?.let { draft.value = it } } }
+    /** Set when sleep was filled in from last night's sleep log. */
+    val fromSleepLog = MutableStateFlow(false)
+    init {
+        viewModelScope.launch {
+            val existing = c.activity.checkInOnce(today)
+            var d = existing ?: CheckInEntity(date = today)
+            val night = SleepMath.nights(c.activity.sleepOnce(today, today))[today]
+            if (night != null && d.sleepHours == null) {
+                d = d.copy(sleepHours = (night.durationMin / 30.0).roundToInt() / 2.0, sleepQuality = d.sleepQuality ?: night.quality)
+                fromSleepLog.value = true
+            }
+            draft.value = d
+        }
+    }
     fun update(t: (CheckInEntity) -> CheckInEntity) { draft.value = t(draft.value) }
     fun save(onDone: () -> Unit) = viewModelScope.launch { c.activity.saveCheckIn(draft.value); onDone() }
 }
@@ -62,6 +77,7 @@ fun CheckInScreen(onBack: () -> Unit) {
                 onMinus = { vm.update { it.copy(sleepHours = ((it.sleepHours ?: 7.0) - 0.5).coerceAtLeast(0.0)) } },
                 onPlus = { vm.update { it.copy(sleepHours = ((it.sleepHours ?: 6.5) + 0.5).coerceAtMost(14.0)) } },
                 Modifier.fillMaxWidth(), label = "Sleep last night")
+            if (vm.fromSleepLog.collectAsState().value) Muted("Filled in from your sleep log.", style = MaterialTheme.typography.labelSmall)
             ScaleSelector("Sleep quality", d.sleepQuality, { v -> vm.update { it.copy(sleepQuality = v) } }, "Poor", "Great")
             ScaleSelector("Energy", d.energy, { v -> vm.update { it.copy(energy = v) } }, "Drained", "Full of energy")
             ScaleSelector("Stress", d.stress, { v -> vm.update { it.copy(stress = v) } }, "Calm", "Very stressed")

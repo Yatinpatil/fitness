@@ -34,8 +34,10 @@ import androidx.room.TypeConverters
         MealLogEntity::class,
         MealItemEntity::class,
         MealTemplateEntity::class,
+        SleepLogEntity::class,
+        GoalEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -56,9 +58,11 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun backupDao(): BackupDao
     abstract fun coachDao(): CoachDao
     abstract fun nutritionDao(): NutritionDao
+    abstract fun sleepDao(): SleepDao
+    abstract fun goalDao(): GoalDao
 
     companion object {
-        const val SCHEMA_VERSION = 3
+        const val SCHEMA_VERSION = 4
 
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "fittrack.db")

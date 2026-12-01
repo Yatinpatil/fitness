@@ -12,7 +12,9 @@ import com.anthropic.errors.PermissionDeniedException
 import com.anthropic.errors.RateLimitException
 import com.anthropic.errors.UnauthorizedException
 import com.anthropic.models.beta.AnthropicBeta
+import com.anthropic.models.beta.messages.BetaBase64ImageSource
 import com.anthropic.models.beta.messages.BetaCacheControlEphemeral
+import com.anthropic.models.beta.messages.BetaContentBlockParam
 import com.anthropic.models.beta.messages.BetaJsonOutputFormat
 import com.anthropic.models.beta.messages.BetaOutputConfig
 import com.anthropic.models.beta.messages.BetaStopReason
@@ -29,11 +31,16 @@ import com.fittrack.domain.coach.CoachTurn
 import com.fittrack.domain.coach.CoachUsage
 import com.fittrack.domain.coach.FailureKind
 import com.fittrack.domain.coach.FitnessCoachProvider
+import com.fittrack.domain.coach.PhotoCall
+import com.fittrack.domain.nutrition.PhotoPrompt
+import com.fittrack.domain.nutrition.PhotoReply
+import com.fittrack.domain.nutrition.PhotoSchema
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import java.time.Duration
+import java.util.Base64
 
 /** Everything model-specific lives here and in [CoachModels]; the domain never sees it (spec §12.1). */
 data class ClaudeConfig(val apiKey: String, val model: String, val effort: String, val baseUrl: String)
@@ -106,66 +113,113 @@ class ClaudeCoachProvider(private val config: suspend () -> ClaudeConfig?) : Fit
     override suspend fun parseNaturalLog(context: CoachContext, history: List<CoachTurn>, text: String) =
         respond(CoachTask.PARSE_LOG, context, history, text)
 
+    private val photoSchema: BetaJsonOutputFormat.Schema by lazy {
+        BetaJsonOutputFormat.Schema.builder()
+            .apply { PhotoSchema.schema.forEach { (k, v) -> putAdditionalProperty(k, JsonValue.from(v)) } }
+            .build()
+    }
+
+    /** Text of a successful structured reply, or the failure. Shared by chat and photo requests. */
+    private sealed interface Raw {
+        data class Text(val text: String, val usage: CoachUsage) : Raw
+        data class Failed(val failure: CoachResult.Failure) : Raw
+    }
+
+    private suspend fun call(
+        cfg: ClaudeConfig, system: String, cachedPrefix: String, format: BetaJsonOutputFormat.Schema,
+        user: MessageCreateParams.Builder.() -> Unit,
+    ): Raw = withContext(Dispatchers.IO) {
+        try {
+            val builder = MessageCreateParams.builder()
+                .model(cfg.model)
+                .maxTokens(MAX_TOKENS)
+                .systemOfBetaTextBlockParams(
+                    listOf(
+                        BetaTextBlockParam.builder().text(system).build(),
+                        // Instructions + stable data (profile, catalogs) form a prefix that is cached across requests.
+                        BetaTextBlockParam.builder().text(cachedPrefix).cacheControl(BetaCacheControlEphemeral.builder().build()).build(),
+                    ),
+                )
+                .outputConfig(
+                    BetaOutputConfig.builder()
+                        .effort(effort(cfg.effort))
+                        .format(BetaJsonOutputFormat.builder().schema(format).build())
+                        .build(),
+                )
+                .apply(user)
+            if (CoachModels.supportsFallbacks(cfg.model)) {
+                // If a safety classifier declines, the API retries on a suitable model instead of failing.
+                builder.addBeta(AnthropicBeta.SERVER_SIDE_FALLBACK_2026_07_01).fallbacksDefault()
+            }
+            val response = client(cfg).beta().messages().create(builder.build())
+
+            val modelUsed = response.model().asString()
+            val u = response.usage()
+            val cacheRead = u.cacheReadInputTokens().orElse(0L)
+            val cacheWrite = u.cacheCreationInputTokens().orElse(0L)
+            val usage = CoachUsage(
+                model = modelUsed, inputTokens = u.inputTokens(), outputTokens = u.outputTokens(),
+                cacheReadTokens = cacheRead, cacheWriteTokens = cacheWrite,
+                costUsd = CoachModels.cost(modelUsed, u.inputTokens(), u.outputTokens(), cacheRead, cacheWrite),
+            )
+            when (response.stopReason().orElse(null)) {
+                BetaStopReason.REFUSAL -> return@withContext Raw.Failed(
+                    CoachResult.Failure(FailureKind.REFUSAL, "The coach couldn't help with that one. Try asking another way.", usage),
+                )
+                BetaStopReason.MAX_TOKENS -> return@withContext Raw.Failed(
+                    CoachResult.Failure(FailureKind.TRUNCATED, "The reply ran too long and was cut off. Try a narrower question.", usage),
+                )
+                else -> Unit
+            }
+            Raw.Text(response.content().mapNotNull { it.text().orElse(null)?.text() }.joinToString("").trim(), usage)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Raw.Failed(failure(e, cfg))
+        }
+    }
+
+    private fun <T> decode(raw: Raw.Text, parse: (String) -> T): Result<T> = try {
+        Result.success(parse(raw.text))
+    } catch (e: SerializationException) {
+        Result.failure(e)
+    } catch (e: IllegalArgumentException) {
+        Result.failure(e)
+    }
+
     private suspend fun respond(task: CoachTask, context: CoachContext, history: List<CoachTurn>, message: String): CoachResult {
         val cfg = config() ?: return CoachResult.Failure(FailureKind.NOT_CONFIGURED, "Add your Anthropic API key in coach settings first.")
-        return withContext(Dispatchers.IO) {
-            try {
-                val builder = MessageCreateParams.builder()
-                    .model(cfg.model)
-                    .maxTokens(MAX_TOKENS)
-                    .systemOfBetaTextBlockParams(
-                        listOf(
-                            BetaTextBlockParam.builder().text(CoachPrompt.SYSTEM).build(),
-                            // Instructions + profile + catalog form a stable prefix; cache it across messages.
-                            BetaTextBlockParam.builder().text(context.profileAndCatalog)
-                                .cacheControl(BetaCacheControlEphemeral.builder().build()).build(),
-                        ),
-                    )
-                    .outputConfig(
-                        BetaOutputConfig.builder()
-                            .effort(effort(cfg.effort))
-                            .format(BetaJsonOutputFormat.builder().schema(schema).build())
-                            .build(),
-                    )
-                    .addUserMessage(CoachPrompt.userMessage(context, history, task, message))
-                if (CoachModels.supportsFallbacks(cfg.model)) {
-                    // If a safety classifier declines, the API retries on a suitable model instead of failing.
-                    builder.addBeta(AnthropicBeta.SERVER_SIDE_FALLBACK_2026_07_01).fallbacksDefault()
-                }
-                val response = client(cfg).beta().messages().create(builder.build())
+        return when (val raw = call(cfg, CoachPrompt.SYSTEM, context.profileAndCatalog, schema) {
+            addUserMessage(CoachPrompt.userMessage(context, history, task, message))
+        }) {
+            is Raw.Failed -> raw.failure
+            is Raw.Text -> decode(raw) { AppJson.decodeFromString(CoachReply.serializer(), it) }.fold(
+                onSuccess = { CoachResult.Reply(it, raw.text, raw.usage) },
+                onFailure = { CoachResult.Failure(FailureKind.INVALID_RESPONSE, "The coach's reply couldn't be read. Try again.", raw.usage) },
+            )
+        }
+    }
 
-                val modelUsed = response.model().asString()
-                val u = response.usage()
-                val cacheRead = u.cacheReadInputTokens().orElse(0L)
-                val cacheWrite = u.cacheCreationInputTokens().orElse(0L)
-                val usage = CoachUsage(
-                    model = modelUsed, inputTokens = u.inputTokens(), outputTokens = u.outputTokens(),
-                    cacheReadTokens = cacheRead, cacheWriteTokens = cacheWrite,
-                    costUsd = CoachModels.cost(modelUsed, u.inputTokens(), u.outputTokens(), cacheRead, cacheWrite),
-                )
-                when (response.stopReason().orElse(null)) {
-                    BetaStopReason.REFUSAL -> return@withContext CoachResult.Failure(
-                        FailureKind.REFUSAL, "The coach couldn't help with that one. Try asking another way.", usage,
-                    )
-                    BetaStopReason.MAX_TOKENS -> return@withContext CoachResult.Failure(
-                        FailureKind.TRUNCATED, "The reply ran too long and was cut off. Try a narrower question.", usage,
-                    )
-                    else -> Unit
-                }
-                val text = response.content().mapNotNull { it.text().orElse(null)?.text() }.joinToString("").trim()
-                val reply = try {
-                    AppJson.decodeFromString(CoachReply.serializer(), text)
-                } catch (e: SerializationException) {
-                    return@withContext CoachResult.Failure(FailureKind.INVALID_RESPONSE, "The coach's reply couldn't be read. Try again.", usage)
-                } catch (e: IllegalArgumentException) {
-                    return@withContext CoachResult.Failure(FailureKind.INVALID_RESPONSE, "The coach's reply couldn't be read. Try again.", usage)
-                }
-                CoachResult.Reply(reply, text, usage)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                failure(e, cfg)
-            }
+    override suspend fun estimateMealFromPhoto(foodList: String, jpeg: ByteArray, mealLabel: String?, note: String): PhotoCall {
+        val cfg = config()
+            ?: return PhotoCall.Failed(CoachResult.Failure(FailureKind.NOT_CONFIGURED, "Add your Anthropic API key in coach settings first."))
+        val image = BetaContentBlockParam.ofImage(
+            BetaBase64ImageSource.builder()
+                .data(Base64.getEncoder().encodeToString(jpeg))
+                .mediaType(BetaBase64ImageSource.MediaType.IMAGE_JPEG)
+                .build(),
+        )
+        return when (val raw = call(cfg, PhotoPrompt.SYSTEM, foodList, photoSchema) {
+            // Image first, then the instruction text.
+            addUserMessageOfContentBlockParams(listOf(image, BetaContentBlockParam.ofText(PhotoPrompt.userText(mealLabel, note))))
+        }) {
+            is Raw.Failed -> PhotoCall.Failed(raw.failure)
+            is Raw.Text -> decode(raw) { AppJson.decodeFromString(PhotoReply.serializer(), it) }.fold(
+                onSuccess = { PhotoCall.Ok(it, raw.usage) },
+                onFailure = {
+                    PhotoCall.Failed(CoachResult.Failure(FailureKind.INVALID_RESPONSE, "The estimate couldn't be read. Try again.", raw.usage))
+                },
+            )
         }
     }
 

@@ -30,14 +30,19 @@ side by side as `com.fittrack.personal.debug`.
 | Missed sessions | "Do it today / Next free day / Let it go". No shame messaging. Moving a hard day next to another warns gently. |
 | Workout logger | Sets prefilled from last time, weight carries forward to later sets, rest timer with ±15 s/skip that alerts with the screen off (exact alarm + ongoing notification), pause/resume, swap (alternatives filtered by restrictions), discomfort flag with stop/seek-help guidance, warm-up/cool-down, survives process death. |
 | Progression | Double progression (spec §11.4): load increase only after two sessions at the top of the range with no discomfort, using your actual dumbbell set or sensible kg/lb steps; bodyweight moves progress to harder variations. Never auto-applied. |
-| Check-in | Optional sleep/energy/stress/soreness/mood → transparent readiness heuristic with its factors listed. |
-| Activity | Manual activities, steps (manual or Health Connect), active minutes counted as a union of intervals (no double counting), movement-break ideas, water, habits. |
+| Check-in | Optional sleep/energy/stress/soreness/mood → transparent readiness heuristic with its factors listed. Sleep is pre-filled from last night's sleep log. |
+| Sleep & recovery | Sleep log (bed and wake time, quality), imported from Health Connect when a phone or watch tracks it. Last night, 7-night average and trend, typical bedtime and how regular it is, 14-night chart, and an energy/soreness/stress recovery summary from check-ins. A log, not a sleep assessment. |
+| Activity | Manual activities, steps (manual or Health Connect), active minutes counted as a union of intervals (no double counting), sedentary time (still waking hours from Health Connect hourly steps, or time since you last logged movement, labelled by source), movement-break ideas, water with your own containers, habits. |
 | Progress | Workouts, active minutes, steps, volume per week; weight with 7-day average; personal records; tap-to-inspect charts with table fallback. |
+| Goals | Targets with an optional date: body weight, waist, workouts a week, daily steps, or a weight to lift. Progress comes from what you already log (weight uses the 7-day average); dated weight goals show the pace needed vs your recent trend and flag a steep pace gently. Reached goals are marked with the date. |
+| Monthly review | Workouts, planned done, active days and minutes, steps, workouts by week, records, weight first week vs last, sleep, habits and food for any month, with "ask the coach about this month". |
 | Weekly review | Adherence, activity, records, up to 3 observations, next week's plan as a preview you accept (optionally with "one fewer day"/"shorter sessions"). |
 | Reminders | Workout, movement breaks (work hours/days), water, check-in, weekly review, per-habit; quiet hours, snooze, re-registered after reboot. |
-| Health Connect | Read-only steps, distance, exercise sessions, weight; deduplicated; required rationale screen included. |
+| Health Connect | Read-only steps, distance, exercise sessions, weight, sleep, resting heart rate, active calories and hourly steps; deduplicated; syncs hourly in the background (WorkManager, where Health Connect allows background reads) and on open; required rationale screen included. |
 | Food (optional) | Spec §6.9. Meals by occasion (breakfast/lunch/snack/dinner/custom) from a built-in catalog of ~180 Indian and everyday foods with household measures (roti, katori, plate, glass, piece…) or grams/ml. Search copes with spellings and other names (chapathi, daal, panner, idly). Recent foods, favourites, saved meals for one-tap logging, your own foods (per 100 g or per serving). A quick log that skips counting: meal quality plus protein and fruit/veg servings. Daily totals for calories, protein, carbs, fat and fiber, with optional protein/calorie/fruit-veg targets. Every number is labelled as an estimate, and the source, serving assumptions and update date are shown in Food settings. Can be switched off. |
-| Data | Full JSON backup/restore, CSV zip export (now including meals and meal items), delete everything. Android Auto Backup is enabled. |
+| Meal from a photo | Snap or pick a photo of your plate, add a note if you like ("cooked in ghee"), and Claude lists what it sees. Foods it matches to the catalog are priced by the app; anything else gets Claude's own estimate. Each item shows a confidence level, the total shows a likely calorie range, and you get one follow-up question when an answer would sharpen the estimate. You review and adjust everything in the meal editor before saving; the photo is kept with the meal. Uses your coach key and limits (a few US cents a photo). |
+| Data | Full JSON backup/restore, daily automatic backup to a file you choose (for example in Google Drive), CSV zip export (including meals and sleep), delete everything. Meal photos stay on the phone and aren't in backups. Android Auto Backup is enabled. |
+| Extras | Exercise library filters by movement, muscle, level and equipment; "Watch a demo" opens a YouTube search for the exercise; share a workout summary as text; speak to the coach with Android's voice input. |
 | AI coach | Optional chat (spec §6.15/§12) on Claude Opus 5.5 by default. Answers questions from your data (including food), builds workouts, turns "walked 25 min after lunch" or "2 rotis and dal for lunch" into a log, moves sessions, adjusts targets. Meal proposals use the app's food list; the app prices them itself. Replies are structured JSON; every proposal is re-validated by the app (catalog ids, equipment, restrictions, ranges, dates) and needs your tap. Red-flag symptoms get a local stop-and-get-help banner before any model call. Daily message cap and monthly budget; usage and applied changes are recorded with model and prompt version. |
 
 ### Setting up the coach
@@ -55,15 +60,19 @@ Weekly review → "Ask the coach about this week", and "Ask the coach about this
 Open it from the Food card on Activity, the Meal quick action on Home, or Profile → Food (settings and targets).
 The catalog lives in `data/seed/FoodSeed.kt`: values per 100 g (or 100 ml) plus household units in grams. A unit test
 checks every entry's calories against its macros, so typos in the table get caught. Bump `FoodSeed.VERSION` after
-editing; the app re-syncs the built-in foods and keeps favourites and your own foods. Photo-based estimates (spec
-"later phase") aren't included.
+editing; the app re-syncs the built-in foods and keeps favourites and your own foods.
+
+Photo estimates: Food → "Snap a meal", the camera button on the Activity Food card, Home → Meal → "Snap a photo", or
+"From a photo" inside the meal editor (adds to the meal you're editing). They need the coach's API key. A photo can't
+show oil, ghee, sugar or what's under other food, so treat the numbers as a starting point and adjust portions.
 
 ## Code map
 
 ```
 app/src/main/java/com/fittrack/
   domain/          pure rules (unit-tested): planner/, progression/, readiness/, records/, review/, coach/, nutrition/, Units
-  domain/nutrition/ portion maths, day totals, food search
+  domain/nutrition/ portion maths, day totals, food search, photo estimate schema/prompt/pricing
+  domain/sleep/, domain/goals/, domain/activity/ (sedentary time), domain/review/ (weekly and monthly)
   domain/coach/    provider interface, response schema, prompt (versioned), context formatter, proposal validator, safety screen
   data/coach/      Claude provider (Anthropic Java SDK) and the coach repository (limits, history, applying proposals)
   data/db/         Room entities, DAOs, converters (schema exported to app/schemas/)
@@ -71,18 +80,20 @@ app/src/main/java/com/fittrack/
   data/repo/       repositories (plans, workouts, activity, nutrition, catalog, profile)
   data/health/     Health Connect adapter
   data/backup/     JSON/CSV export + restore
-  notifications/   reminder scheduling (AlarmManager), receivers, rest timer
+  notifications/   reminder scheduling (AlarmManager), receivers, rest timer, WorkManager jobs (Health Connect sync, auto-backup)
   ui/              Compose screens by feature; navigation/AppNavHost.kt wires them
 ```
 
 ## Deliberately deferred (per the spec's release plan)
 
-- **Photo-based food estimates** (spec: later phase).
-- **Cloud sync.** Not built. Use JSON backup or Android Auto Backup instead.
+- **Multi-device sync.** Not built: it needs a server and an account. The daily automatic backup to Google Drive (or any
+  cloud folder) plus restore covers moving to a new phone.
+- **Wearables beyond Health Connect.** Not built on purpose: Samsung Health, Fitbit, Garmin Connect, Mi Fitness and most
+  others already write into Health Connect, which the app reads.
 
 ## Notes
 
-- Schema version 3 (v2 added the coach tables, v3 the food tables and nutrition targets; `data/db/Migrations.kt`). Any future change to the entities needs a Room
+- Schema version 4 (v2 added the coach tables, v3 the food tables and nutrition targets, v4 sleep, goals, meal photos and Health Connect extras; `data/db/Migrations.kt`). Any future change to the entities needs a Room
   `Migration` copied from the exported schema in `app/schemas`; destructive migration is intentionally off.
 - Coach privacy toggles from the spec (excluding health data from prompts) were left out on purpose: this is a personal
   build and the owner opted out of privacy hardening. The display name is never sent.

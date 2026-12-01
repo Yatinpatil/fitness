@@ -14,13 +14,35 @@ import com.fittrack.domain.model.MealType
 import com.fittrack.domain.nutrition.MealWithItems
 import com.fittrack.domain.nutrition.NutritionMath
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.getAndUpdate
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 
-class NutritionRepository(private val db: AppDatabase, private val settings: SettingsRepository) {
+/** A photo estimate waiting to be reviewed in the meal editor. */
+data class PhotoDraft(
+    val items: List<MealItemDraft>,
+    val photoPath: String?,
+    val type: MealType?,
+    val date: LocalDate?,
+    val kcalLow: Int,
+    val kcalHigh: Int,
+    val uncertainty: String,
+)
+
+class NutritionRepository(private val db: AppDatabase, private val settings: SettingsRepository, val photos: PhotoStore) {
     private val dao = db.nutritionDao()
+
+    private val _pendingPhoto = MutableStateFlow<PhotoDraft?>(null)
+    /** Set by the photo screen, consumed by the meal editor (new meal, or added to the one being edited). */
+    val pendingPhoto: StateFlow<PhotoDraft?> = _pendingPhoto
+    fun offerPhoto(d: PhotoDraft) { _pendingPhoto.value = d }
+    fun takePhoto(): PhotoDraft? = _pendingPhoto.getAndUpdate { null }
+
+    suspend fun cleanupPhotos() = photos.cleanup(dao.photoPaths().toSet())
 
     val foods: Flow<List<FoodItemEntity>> = dao.observeFoods()
     val recentFoodIds: Flow<List<String>> = dao.observeRecentFoodIds(15)
@@ -66,12 +88,17 @@ class NutritionRepository(private val db: AppDatabase, private val settings: Set
             MealItemEntity(
                 mealId = meal.id, foodId = d.foodId, name = d.name, quantity = d.quantity, unit = d.unit, grams = d.grams,
                 kcal = d.kcal, proteinG = d.proteinG, carbsG = d.carbsG, fatG = d.fatG, fiberG = d.fiberG, orderIndex = i,
+                photoConfidence = d.photoConfidence,
             )
         })
         meal.id
     }
 
-    suspend fun deleteMeal(id: String) = dao.deleteMeal(id)
+    suspend fun deleteMeal(id: String, keepPhoto: Boolean = false) {
+        val photo = dao.getMeal(id)?.photoPath
+        dao.deleteMeal(id)
+        if (!keepPhoto) photos.delete(photo)
+    }
 
     /** Puts a deleted meal back exactly as it was (undo). */
     suspend fun restore(m: MealWithItems) = db.withTransaction {

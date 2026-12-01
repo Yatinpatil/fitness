@@ -1,5 +1,14 @@
 package com.fittrack.ui.nutrition
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import com.fittrack.ui.navigation.appContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -87,8 +96,10 @@ fun MealCard(m: MealWithItems, onClick: () -> Unit) {
                     MutedLines(m.meal.notes, style = MaterialTheme.typography.bodySmall, maxLines = 2)
                 }
             }
+            m.meal.photoPath?.let { MealThumb(it) }
         }
         val tags = listOfNotNull(
+            if (m.items.any { it.photoConfidence != null }) "Photo estimate" else null,
             m.meal.quality?.let { qualityLabels[it] },
             m.meal.proteinServings?.takeIf { it > 0 }?.let { "$it protein" },
             m.meal.fruitVegServings?.takeIf { it > 0 }?.let { "$it fruit/veg" },
@@ -97,6 +108,16 @@ fun MealCard(m: MealWithItems, onClick: () -> Unit) {
         if (tags.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) { tags.forEach { Tag(it) } }
         }
+    }
+}
+
+@Composable
+fun MealThumb(path: String, size: androidx.compose.ui.unit.Dp = 56.dp) {
+    val photos = appContainer().nutrition.photos
+    val bmp by produceState<android.graphics.Bitmap?>(null, path) { value = photos.thumbnail(path, 240) }
+    bmp?.let {
+        Image(it.asImageBitmap(), "Meal photo", contentScale = ContentScale.Crop,
+            modifier = Modifier.padding(start = 10.dp).size(size).clip(RoundedCornerShape(10.dp)))
     }
 }
 

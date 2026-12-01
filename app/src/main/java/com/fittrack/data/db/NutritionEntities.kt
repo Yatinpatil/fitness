@@ -77,6 +77,8 @@ data class MealLogEntity(
     val source: DataSource = DataSource.MANUAL,
     val createdAt: Instant = Instant.now(),
     val updatedAt: Instant = Instant.now(),
+    /** Absolute path of the meal photo in app storage (schema 4). Photos aren't part of JSON backups. */
+    val photoPath: String? = null,
 )
 
 /** A food eaten in a meal. Name and nutrients are snapshots, so later catalog edits never rewrite history. */
@@ -103,6 +105,8 @@ data class MealItemEntity(
     val fatG: Double,
     val fiberG: Double? = null,
     val orderIndex: Int = 0,
+    /** Set when the item came from a photo estimate: LOW / MEDIUM / HIGH (schema 4). */
+    val photoConfidence: String? = null,
 )
 
 /** A meal item before it belongs to a meal (editor state, saved meals). */
@@ -118,6 +122,7 @@ data class MealItemDraft(
     val carbsG: Double,
     val fatG: Double,
     val fiberG: Double?,
+    val photoConfidence: String? = null,
 )
 
 /** A saved meal for one-tap logging ("usual breakfast"). */
@@ -194,6 +199,9 @@ interface NutritionDao {
 
     @Query("DELETE FROM meal_log WHERE id = :id")
     suspend fun deleteMeal(id: String)
+
+    @Query("SELECT photoPath FROM meal_log WHERE photoPath IS NOT NULL")
+    suspend fun photoPaths(): List<String>
 
     @Insert
     suspend fun insertItems(items: List<MealItemEntity>)

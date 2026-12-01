@@ -1,6 +1,17 @@
 package com.fittrack.ui.nutrition
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import com.fittrack.data.repo.PhotoDraft
+import com.fittrack.domain.nutrition.Confidence
+import com.fittrack.ui.components.Banner
+import com.fittrack.ui.components.Tone
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -97,6 +108,7 @@ data class MealDraft(
     val items: List<MealItemDraft> = emptyList(),
     val source: DataSource = DataSource.MANUAL,
     val createdAt: Instant = Instant.now(),
+    val photoPath: String? = null,
 ) {
     val hasContent: Boolean get() = items.isNotEmpty() || quality != null || (proteinServings ?: 0) > 0 ||
         (fruitVegServings ?: 0) > 0 || notes.isNotBlank()
@@ -108,19 +120,56 @@ data class MealEditorState(
     val foods: List<FoodItemEntity> = emptyList(),
     val recentIds: List<String> = emptyList(),
     val templates: List<MealTemplateEntity> = emptyList(),
+    val photo: Bitmap? = null,
+    /** Set while reviewing a fresh photo estimate. */
+    val photoInfo: PhotoInfo? = null,
 )
 
-class MealEditorViewModel(private val c: AppContainer, private val id: String, date: LocalDate?, type: MealType?) : ViewModel() {
+data class PhotoInfo(val kcalLow: Int, val kcalHigh: Int, val uncertainty: String)
+
+class MealEditorViewModel(
+    private val c: AppContainer, private val id: String, private val date: LocalDate?, private val type: MealType?,
+) : ViewModel() {
     private val draft = MutableStateFlow<MealDraft?>(null)
     private val existing = MutableStateFlow(false)
+    private val photo = MutableStateFlow<Bitmap?>(null)
+    private val photoInfo = MutableStateFlow<PhotoInfo?>(null)
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
 
-    val state = combine(draft, existing, c.nutrition.foods, c.nutrition.recentFoodIds, c.nutrition.templates) { d, ex, f, r, t ->
-        MealEditorState(ex, d, f, r, t)
+    val state = combine(
+        combine(draft, existing, photo, photoInfo) { d, ex, ph, pi -> listOf(d, ex, ph, pi) },
+        c.nutrition.foods, c.nutrition.recentFoodIds, c.nutrition.templates,
+    ) { (d, ex, ph, pi), f, r, t ->
+        MealEditorState(ex as Boolean, d as MealDraft?, f, r, t, ph as Bitmap?, pi as PhotoInfo?)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MealEditorState())
+
+    /** Adds a photo estimate handed over by the photo screen. */
+    private suspend fun consume(p: PhotoDraft) {
+        val d = draft.value ?: return
+        val fresh = !existing.value && d.items.isEmpty()
+        var path = d.photoPath
+        if (p.photoPath != null) {
+            if (path == null) path = p.photoPath else c.nutrition.photos.delete(p.photoPath) // one photo per meal: keep the first
+        }
+        draft.value = d.copy(
+            items = d.items + p.items, photoPath = path,
+            type = if (fresh) p.type ?: d.type else d.type,
+            date = if (fresh) p.date ?: d.date else d.date,
+        )
+        photoInfo.value = PhotoInfo(p.kcalLow, p.kcalHigh, p.uncertainty)
+        path?.let { photo.value = c.nutrition.photos.thumbnail(it, 1080) }
+    }
 
     init {
         viewModelScope.launch {
+            loadDraft()
+            draft.value?.photoPath?.let { photo.value = c.nutrition.photos.thumbnail(it, 1080) }
+            c.nutrition.pendingPhoto.collect { if (it != null) c.nutrition.takePhoto()?.let { p -> consume(p) } }
+        }
+    }
+
+    private suspend fun loadDraft() {
+        run {
             val m = if (id != "new") c.nutrition.meal(id) else null
             if (m != null) {
                 existing.value = true
@@ -128,6 +177,7 @@ class MealEditorViewModel(private val c: AppContainer, private val id: String, d
                     id = m.meal.id, type = m.meal.type, customName = m.meal.customName.orEmpty(), date = m.meal.date, time = m.meal.time,
                     quality = m.meal.quality, proteinServings = m.meal.proteinServings, fruitVegServings = m.meal.fruitVegServings,
                     notes = m.meal.notes, items = m.items.map(NutritionMath::toDraft), source = m.meal.source, createdAt = m.meal.createdAt,
+                    photoPath = m.meal.photoPath,
                 )
             } else {
                 val today = LocalDate.now()
@@ -176,6 +226,7 @@ class MealEditorViewModel(private val c: AppContainer, private val id: String, d
                 customName = d.customName.trim().takeIf { d.type == MealType.OTHER && it.isNotEmpty() },
                 quality = d.quality, proteinServings = d.proteinServings?.takeIf { it > 0 },
                 fruitVegServings = d.fruitVegServings?.takeIf { it > 0 }, notes = d.notes.trim(), source = d.source, createdAt = d.createdAt,
+                photoPath = d.photoPath,
             ),
             d.items,
         )
@@ -198,7 +249,7 @@ private sealed interface Portion {
 }
 
 @Composable
-fun MealEditorScreen(id: String, date: LocalDate?, type: MealType?, onBack: () -> Unit) {
+fun MealEditorScreen(id: String, date: LocalDate?, type: MealType?, onBack: () -> Unit, onPhoto: (LocalDate, MealType) -> Unit) {
     val vm = appViewModel(key = "meal-$id-$date-$type") { MealEditorViewModel(it, id, date, type) }
     val s by vm.state.collectAsState()
     val snack = remember { SnackbarHostState() }
@@ -237,6 +288,21 @@ fun MealEditorScreen(id: String, date: LocalDate?, type: MealType?, onBack: () -
     ) { pad ->
         d ?: return@AppScaffold
         LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(16.dp, 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            s.photo?.let { bmp ->
+                item {
+                    Image(bmp.asImageBitmap(), "Meal photo", contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(16.dp)))
+                }
+            }
+            s.photoInfo?.let { info ->
+                item {
+                    Banner(
+                        "Estimated from a photo: likely ${Units.grouped(info.kcalLow)}–${Units.grouped(info.kcalHigh)} kcal. " +
+                            (info.uncertainty.ifBlank { "A photo can't show oil, ghee or sugar." }) + " Check the amounts before saving.",
+                        Tone.WARNING,
+                    )
+                }
+            }
             item {
                 ChipSelector(MealType.entries, setOf(d.type), { it.label }, { t -> vm.update { it.copy(type = t) } })
                 if (d.type == MealType.OTHER) {
@@ -261,6 +327,10 @@ fun MealEditorScreen(id: String, date: LocalDate?, type: MealType?, onBack: () -
                         Text(item.name, style = MaterialTheme.typography.bodyLarge)
                         Muted("${NutritionMath.quantityLabel(item.quantity, item.unit)} · ${NutritionMath.nutrientsOf(item).short()}",
                             style = MaterialTheme.typography.bodySmall)
+                        item.photoConfidence?.let { conf ->
+                            Muted("From photo · ${Confidence.parse(conf).label.lowercase()} confidence" +
+                                if (item.foodId == null) " · AI estimate" else "", style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                     IconButton(onClick = { vm.removeItem(i) }) { Icon(Icons.Filled.Close, "Remove ${item.name}") }
                 }
@@ -269,6 +339,9 @@ fun MealEditorScreen(id: String, date: LocalDate?, type: MealType?, onBack: () -
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(onClick = { picker = true }) {
                         Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("Add food")
+                    }
+                    OutlinedButton(onClick = { onPhoto(d.date, d.type) }) {
+                        Icon(Icons.Filled.PhotoCamera, null); Spacer(Modifier.width(6.dp)); Text("From a photo")
                     }
                 }
                 if (s.templates.isNotEmpty()) {

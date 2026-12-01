@@ -52,7 +52,7 @@ fun HistoryScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         val grouped = sessions.groupBy { it.date.format(monthFmt) }
         LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             grouped.forEach { (month, list) ->
-                item(key = month) { Text("$month · ${list.size} workouts", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp)) }
+                item(key = month) { Text("$month · ${list.size} workout" + if (list.size == 1) "" else "s", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp)) }
                 items(list, key = { it.id }) { w ->
                     val minutes = w.endedAt?.let { (Duration.between(w.startedAt, it).toMillis() - w.pausedTotalMs) / 60_000 } ?: 0
                     AppCard(onClick = { onOpen(w.id) }) {

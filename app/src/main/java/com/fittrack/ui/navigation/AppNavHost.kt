@@ -32,6 +32,7 @@ import com.fittrack.ui.activity.ActivityScreen
 import com.fittrack.ui.nutrition.MealEditorScreen
 import com.fittrack.ui.nutrition.NutritionScreen
 import com.fittrack.ui.nutrition.NutritionSettingsScreen
+import com.fittrack.ui.nutrition.PhotoMealScreen
 import java.time.LocalDate
 import com.fittrack.ui.coach.CoachHistoryScreen
 import com.fittrack.ui.coach.CoachScreen
@@ -119,6 +120,7 @@ fun AppNavHost(startDestination: String, routeRequests: MutableStateFlow<String?
                     onHabits = { nav.navigate(Routes.HABITS) },
                     onCoach = { prompt, task -> nav.navigate(Routes.coach(prompt = prompt, task = task)) },
                     onLogMeal = { nav.navigate(Routes.meal()) },
+                    onPhotoMeal = { nav.navigate(Routes.photoMeal()) },
                     onFood = { nav.navigate(Routes.nutrition()) },
                 )
             }
@@ -139,6 +141,8 @@ fun AppNavHost(startDestination: String, routeRequests: MutableStateFlow<String?
                     onDescribe = { nav.navigate(Routes.coach(task = CoachTask.PARSE_LOG)) },
                     onFood = { nav.navigate(Routes.nutrition()) },
                     onLogMeal = { nav.navigate(Routes.meal()) },
+                    onPhotoMeal = { nav.navigate(Routes.photoMeal()) },
+                    onSleep = { nav.navigate(Routes.SLEEP) },
                 )
             }
             composable(Routes.PROGRESS) {
@@ -146,6 +150,9 @@ fun AppNavHost(startDestination: String, routeRequests: MutableStateFlow<String?
                     onReview = { nav.navigate(Routes.review(it)) },
                     onMetrics = { nav.navigate(Routes.METRICS) },
                     onExercise = { nav.navigate(Routes.exercise(it)) },
+                    onMonth = { nav.navigate(Routes.month(it)) },
+                    onGoals = { nav.navigate(Routes.GOALS) },
+                    onSleep = { nav.navigate(Routes.SLEEP) },
                 )
             }
             composable(Routes.PROFILE) {
@@ -261,6 +268,7 @@ fun AppNavHost(startDestination: String, routeRequests: MutableStateFlow<String?
                     initialDate = e.arguments?.getString("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
                     onBack = { nav.popBackStack() },
                     onMeal = { id, date, type -> nav.navigate(Routes.meal(id, date, type)) },
+                    onPhoto = { date -> nav.navigate(Routes.photoMeal(date)) },
                     onSettings = { nav.navigate(Routes.NUTRITION_SETTINGS) },
                     onDescribe = { prompt -> nav.navigate(Routes.coach(prompt = prompt, task = CoachTask.PARSE_LOG)) },
                 )
@@ -277,9 +285,38 @@ fun AppNavHost(startDestination: String, routeRequests: MutableStateFlow<String?
                     date = e.arguments?.getString("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
                     type = e.arguments?.getString("type")?.let { runCatching { MealType.valueOf(it) }.getOrNull() },
                     onBack = { nav.popBackStack() },
+                    onPhoto = { d, t -> nav.navigate(Routes.photoMeal(d, t, attach = true)) },
+                )
+            }
+            composable(
+                Routes.PHOTO_MEAL,
+                arguments = listOf(
+                    navArgument("date") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("type") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("attach") { type = NavType.BoolType; defaultValue = false },
+                ),
+            ) { e ->
+                val attach = e.arguments?.getBoolean("attach") ?: false
+                PhotoMealScreen(
+                    date = e.arguments?.getString("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+                    type = e.arguments?.getString("type")?.let { runCatching { MealType.valueOf(it) }.getOrNull() },
+                    attach = attach,
+                    onBack = { nav.popBackStack() },
+                    // The editor picks the estimate up (with the meal type and date chosen here).
+                    onReview = { if (attach) nav.popBackStack() else nav.navigate(Routes.meal()) { popUpTo(Routes.PHOTO_MEAL) { inclusive = true } } },
+                    onCoachSettings = { nav.navigate(Routes.COACH_SETTINGS) },
                 )
             }
             composable(Routes.NUTRITION_SETTINGS) { NutritionSettingsScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.SLEEP) { com.fittrack.ui.activity.SleepScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.GOALS) { com.fittrack.ui.progress.GoalsScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.MONTH) { e ->
+                com.fittrack.ui.progress.MonthlyReviewScreen(
+                    month = e.arguments?.getString("month") ?: "current",
+                    onBack = { nav.popBackStack() },
+                    onAskCoach = { prompt -> nav.navigate(Routes.coach(prompt = prompt, task = CoachTask.EXPLAIN)) },
+                )
+            }
             composable(Routes.COACH_SETTINGS) { CoachSettingsScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.COACH_HISTORY) {
                 // Opening a chat replaces the coach screen underneath, so Back returns to where the coach was opened from.

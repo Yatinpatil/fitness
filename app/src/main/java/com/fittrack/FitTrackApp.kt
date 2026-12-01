@@ -11,9 +11,11 @@ import com.fittrack.data.prefs.SettingsRepository
 import com.fittrack.data.repo.ActivityRepository
 import com.fittrack.data.repo.CatalogRepository
 import com.fittrack.data.repo.NutritionRepository
+import com.fittrack.data.repo.PhotoStore
 import com.fittrack.data.repo.PlanRepository
 import com.fittrack.data.repo.ProfileRepository
 import com.fittrack.data.repo.WorkoutRepository
+import com.fittrack.notifications.BackgroundWork
 import com.fittrack.notifications.Notifications
 import com.fittrack.notifications.ReminderScheduler
 import com.fittrack.notifications.RestTimer
@@ -24,6 +26,7 @@ import kotlinx.coroutines.launch
 
 /** Manual dependency wiring. One instance per process. */
 class AppContainer(context: Context) {
+    val appContext: Context = context.applicationContext
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val db: AppDatabase = AppDatabase.build(context)
     val settings = SettingsRepository(context)
@@ -32,7 +35,7 @@ class AppContainer(context: Context) {
     val workouts = WorkoutRepository(db)
     val plans = PlanRepository(db, catalog, profiles, workouts, settings)
     val activity = ActivityRepository(db)
-    val nutrition = NutritionRepository(db, settings)
+    val nutrition = NutritionRepository(db, settings, PhotoStore(context))
     val health = HealthConnectRepository(context, db, settings)
     val backup = BackupRepository(context, db, settings, catalog, nutrition)
     val reminders = ReminderScheduler(context, settings, profiles, activity)
@@ -51,8 +54,10 @@ class FitTrackApp : Application() {
         container.appScope.launch {
             container.catalog.ensureSeeded()
             container.nutrition.ensureSeeded()
+            runCatching { container.nutrition.cleanupPhotos() }
             runCatching { container.plans.ensureCurrentWeek() }
             runCatching { container.reminders.rescheduleAll() }
+            runCatching { BackgroundWork.schedule(this@FitTrackApp, container.settings.get()) }
         }
     }
 }

@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -98,6 +99,38 @@ fun recordText(r: PersonalRecord, ex: ExerciseEntity?, u: UnitSystem): String {
     }
 }
 
+/** Plain-text summary for sharing (messages, notes, a coach). Nothing leaves the phone unless you send it. */
+fun shareText(d: SessionDetail, ex: Map<String, ExerciseEntity>, history: List<SetHistoryRow>, u: UnitSystem): String = buildString {
+    val s = d.session
+    appendLine("${s.title} · ${s.date.format(DateTimeFormatter.ofPattern("EEE d MMM"))}")
+    val working = d.sets.filter { it.completed && it.type == SetType.WORKING }
+    appendLine("${Units.clock(d.elapsed().seconds)} · ${working.size} sets" + (s.effort?.let { " · effort $it/10" } ?: ""))
+    appendLine()
+    d.exercises.sortedBy { it.orderIndex }.forEach { se ->
+        val sets = d.setsFor(se.id).filter { it.completed && it.type == SetType.WORKING }
+        if (sets.isEmpty()) return@forEach
+        val e = ex[se.exerciseId]
+        val perHand = if (e?.weightPerHand == true) " per hand" else ""
+        // Each set carries its own units so mixed sets ("12.5 kg × 12, 8 reps") can't be misread.
+        val parts = sets.joinToString(", ") { st ->
+            when {
+                st.reps != null && st.weightKg != null && st.weightKg > 0 -> "${Units.formatWeight(st.weightKg, u)}$perHand × ${st.reps}"
+                st.reps != null -> "${st.reps} reps"
+                st.durationSec != null -> Units.shortDuration(st.durationSec)
+                else -> "done"
+            }
+        }
+        appendLine("• ${e?.name ?: se.exerciseId}: $parts")
+    }
+    val prs = RecordsCalculator.prsInSession(s.id, history)
+    if (prs.isNotEmpty()) {
+        appendLine()
+        appendLine("New records: " + prs.joinToString("; ") { "${ex[it.exerciseId]?.name ?: it.exerciseId} ${recordText(it, ex[it.exerciseId], u)}" })
+    }
+    if (s.notes.isNotBlank()) { appendLine(); appendLine(s.notes.trim()) }
+    append("\n— logged with FitTrack")
+}
+
 @Composable
 fun SummaryScreen(id: String, onBack: () -> Unit, onDone: () -> Unit, onExercise: (String) -> Unit) {
     val vm = appViewModel(key = "summary-$id") { SummaryViewModel(it, id) }
@@ -112,6 +145,16 @@ fun SummaryScreen(id: String, onBack: () -> Unit, onDone: () -> Unit, onExercise
         title = "Workout summary",
         onBack = onBack,
         actions = {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            d?.let { detail ->
+                IconButton(onClick = {
+                    val text = shareText(detail, s.exercises, s.history, u)
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(android.content.Intent.EXTRA_SUBJECT, detail.session.title)
+                        .putExtra(android.content.Intent.EXTRA_TEXT, text)
+                    runCatching { context.startActivity(android.content.Intent.createChooser(send, "Share workout")) }
+                }) { Icon(Icons.Filled.Share, contentDescription = "Share") }
+            }
             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More") }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("Save as template") }, onClick = { menu = false; templateOpen = true })

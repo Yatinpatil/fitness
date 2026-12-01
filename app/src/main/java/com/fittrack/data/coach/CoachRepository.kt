@@ -30,6 +30,11 @@ import com.fittrack.domain.coach.CoachTurn
 import com.fittrack.domain.coach.FailureKind
 import com.fittrack.domain.coach.MealProposal
 import com.fittrack.domain.coach.MoveProposal
+import com.fittrack.domain.coach.PhotoCall
+import com.fittrack.domain.goals.GoalData
+import com.fittrack.domain.goals.GoalMath
+import com.fittrack.domain.nutrition.PhotoEstimate
+import com.fittrack.domain.nutrition.PhotoEstimator
 import com.fittrack.domain.coach.ProposalStatus
 import com.fittrack.domain.coach.ProposalValidator
 import com.fittrack.domain.coach.TargetsProposal
@@ -58,6 +63,11 @@ import java.util.Locale
 
 data class CoachStatus(val enabled: Boolean, val hasKey: Boolean, val model: String) {
     val ready get() = enabled && hasKey
+}
+
+sealed interface PhotoOutcome {
+    data class Ready(val estimate: PhotoEstimate, val costUsd: Double, val model: String) : PhotoOutcome
+    data class Problem(val message: String, val needsSetup: Boolean = false) : PhotoOutcome
 }
 
 data class ApplyOutcome(
@@ -145,7 +155,7 @@ class CoachRepository(
             val history = turnsFrom(if (idx >= 0) all.subList(0, idx) else all.filter { it.id != user.id && it.createdAt.isBefore(user.createdAt) })
             val p = provider
             val result = when (user.task) {
-                CoachTask.ANSWER -> p.answerQuestion(context, history, user.text)
+                CoachTask.ANSWER, CoachTask.PHOTO_MEAL -> p.answerQuestion(context, history, user.text)
                 CoachTask.PLAN_WORKOUT -> p.generatePlan(context, history, user.text)
                 CoachTask.EXPLAIN -> p.explainInsight(context, history, user.text)
                 CoachTask.PARSE_LOG -> p.parseNaturalLog(context, history, user.text)
@@ -176,6 +186,37 @@ class CoachRepository(
             runCatching { notice(convId, FailureKind.OTHER, "Something went wrong: ${e.message ?: e.javaClass.simpleName}") }
         } finally {
             _busy.update { it - convId }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------ photo estimates
+
+    /** Estimates a meal from a JPEG. Uses the coach's key, model, limits and budget, and records usage like a chat message. */
+    suspend fun analyzeMealPhoto(jpeg: ByteArray, mealLabel: String?, note: String): PhotoOutcome {
+        val s = settings.get()
+        val problem = when {
+            !s.coachEnabled -> "Photo estimates use the AI coach, which is turned off. Turn it on in coach settings."
+            keys.get() == null -> "Photo estimates use the AI coach. Add your Anthropic API key in coach settings first."
+            else -> limitProblem(s)
+        }
+        if (problem != null) return PhotoOutcome.Problem(problem, needsSetup = keys.get() == null || !s.coachEnabled)
+        return try {
+            val foods = nutrition.foodsOnce()
+            val list = CoachContextFormatter.foodList(foods, "For photo estimates, use these ids and units exactly.")
+            when (val r = provider.estimateMealFromPhoto(list, jpeg, mealLabel, note)) {
+                is PhotoCall.Ok -> {
+                    val u = r.usage
+                    logUsage(CoachTask.PHOTO_MEAL, u.model, true, u.inputTokens, u.outputTokens, u.cacheReadTokens, u.cacheWriteTokens, u.costUsd)
+                    PhotoOutcome.Ready(PhotoEstimator.build(r.reply, foods.associateBy { it.id }), u.costUsd, u.model)
+                }
+                is PhotoCall.Failed -> {
+                    r.failure.usage?.let { u -> logUsage(CoachTask.PHOTO_MEAL, u.model, false, u.inputTokens, u.outputTokens, u.cacheReadTokens, u.cacheWriteTokens, u.costUsd) }
+                    PhotoOutcome.Problem(r.failure.message, needsSetup = r.failure.kind == FailureKind.AUTH || r.failure.kind == FailureKind.NOT_CONFIGURED)
+                }
+            }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            PhotoOutcome.Problem("Something went wrong: ${e.message ?: e.javaClass.simpleName}")
         }
     }
 
@@ -267,8 +308,27 @@ class CoachRepository(
                 nutritionEnabled = food,
                 foods = if (food) nutrition.foodsOnce() else emptyList(),
                 meals = if (food) nutrition.mealsOnce(today.minusDays(6), today) else emptyList(),
+                sleep = activity.sleepOnce(today.minusDays(6), today),
+                goals = goalLines(p, today, sessions28),
             ),
         )
+    }
+
+    private suspend fun goalLines(p: com.fittrack.data.db.ProfileEntity, today: LocalDate, sessions28: List<com.fittrack.data.db.WorkoutSessionEntity>): List<String> {
+        val goals = db.goalDao().active()
+        if (goals.isEmpty()) return emptyList()
+        val data = GoalData(
+            today = today,
+            weights = activity.metricsOnce(MetricType.WEIGHT, today.minusDays(60), today),
+            waists = activity.metricsOnce(MetricType.WAIST, today.minusDays(365), today),
+            sessions28 = sessions28, steps = activity.stepsOnce(today.minusDays(6), today),
+            history = workouts.allHistoryOnce(),
+        )
+        val names = catalog.map()
+        return goals.map { g ->
+            val v = GoalMath.evaluate(g, data, p.unitSystem)
+            "${GoalMath.title(g, p.unitSystem, g.exerciseId?.let { names[it]?.name })}: ${v.headline}" + (v.detail?.let { " $it" } ?: "")
+        }
     }
 
     suspend fun validationContext(refs: Map<String, String>): ValidationContext? {

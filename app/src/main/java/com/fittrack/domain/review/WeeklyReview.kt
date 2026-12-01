@@ -9,6 +9,8 @@ import com.fittrack.data.db.MetricEntryEntity
 import com.fittrack.data.db.PlannedWorkoutEntity
 import com.fittrack.data.db.ProfileEntity
 import com.fittrack.data.db.SetHistoryRow
+import com.fittrack.data.db.SleepLogEntity
+import com.fittrack.domain.sleep.SleepMath
 import com.fittrack.data.db.WorkoutSessionEntity
 import com.fittrack.domain.Units
 import com.fittrack.domain.model.DataSource
@@ -93,6 +95,7 @@ data class WeekData(
     val habitLogs: List<HabitLogEntity>,
     val history: List<SetHistoryRow>,
     val meals: List<MealWithItems> = emptyList(),
+    val sleep: List<SleepLogEntity> = emptyList(),
 )
 
 /** Food summary for a week. Averages are over days with something logged, so unlogged days don't read as zero. */
@@ -200,7 +203,9 @@ object WeeklyReviewCalculator {
             prs = prs, weightAvgKg = weightAvg, prevWeightAvgKg = prevWeightAvg,
             habitDone = habitDone, habitScheduled = habitScheduled,
             checkIns = checkIns.size,
-            avgSleepHours = checkIns.mapNotNull { it.sleepHours }.takeIf { it.isNotEmpty() }?.average(),
+            // The sleep log when there is one, otherwise what check-ins said.
+            avgSleepHours = SleepMath.nights(d.sleep.filter { inWeek(it.date) }).values.map { it.durationMin / 60.0 }.takeIf { it.isNotEmpty() }?.average()
+                ?: checkIns.mapNotNull { it.sleepHours }.takeIf { it.isNotEmpty() }?.average(),
             avgEnergy = checkIns.mapNotNull { it.energy }.takeIf { it.isNotEmpty() }?.average(),
             avgSoreness = checkIns.mapNotNull { it.soreness }.takeIf { it.isNotEmpty() }?.average(),
             observations = emptyList(),

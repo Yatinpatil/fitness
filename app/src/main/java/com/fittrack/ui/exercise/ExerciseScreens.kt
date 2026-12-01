@@ -23,6 +23,9 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -96,6 +99,10 @@ data class LibraryFilter(
     val muscle: Muscle? = null,
     val fitsMe: Boolean = true,
     val favorites: Boolean = false,
+    val difficulty: com.fittrack.domain.model.Experience? = null,
+    /** Exercises that use this equipment; NONE_EQUIPMENT = bodyweight only. */
+    val equipment: com.fittrack.domain.model.Equipment? = null,
+    val bodyweightOnly: Boolean = false,
 )
 
 class LibraryViewModel(c: AppContainer) : ViewModel() {
@@ -108,7 +115,10 @@ class LibraryViewModel(c: AppContainer) : ViewModel() {
                 (f.pattern == null || e.pattern == f.pattern) &&
                 (f.muscle == null || e.primaryMuscle == f.muscle || f.muscle in e.secondaryMuscles) &&
                 (!f.fitsMe || p == null || ExerciseRules.isAllowed(e, p)) &&
-                (!f.favorites || e.isFavorite)
+                (!f.favorites || e.isFavorite) &&
+                (f.difficulty == null || e.difficulty == f.difficulty) &&
+                (f.equipment == null || f.equipment in e.equipment) &&
+                (!f.bodyweightOnly || e.equipment.isEmpty() || e.equipment == setOf(com.fittrack.domain.model.Equipment.MAT))
         } to p
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList<ExerciseEntity>() to null)
 
@@ -122,6 +132,8 @@ fun ExerciseLibraryScreen(pickMode: Boolean, onBack: () -> Unit, onPick: (String
     val f by vm.filter.collectAsState()
     var patternMenu by remember { mutableStateOf(false) }
     var muscleMenu by remember { mutableStateOf(false) }
+    var levelMenu by remember { mutableStateOf(false) }
+    var equipMenu by remember { mutableStateOf(false) }
     AppScaffold(
         title = if (pickMode) "Add exercise" else "Exercise library",
         onBack = onBack,
@@ -155,6 +167,26 @@ fun ExerciseLibraryScreen(pickMode: Boolean, onBack: () -> Unit, onPick: (String
                         DropdownMenuItem(text = { Text("Any muscle") }, onClick = { vm.filter.value = f.copy(muscle = null); muscleMenu = false })
                         Muscle.entries.forEach { m ->
                             DropdownMenuItem(text = { Text(m.label) }, onClick = { vm.filter.value = f.copy(muscle = m); muscleMenu = false })
+                        }
+                    }
+                }
+                Column {
+                    FilterChip(f.difficulty != null, { levelMenu = true }, { Text(f.difficulty?.label ?: "Level") })
+                    DropdownMenu(levelMenu, { levelMenu = false }) {
+                        DropdownMenuItem(text = { Text("Any level") }, onClick = { vm.filter.value = f.copy(difficulty = null); levelMenu = false })
+                        com.fittrack.domain.model.Experience.entries.forEach { x ->
+                            DropdownMenuItem(text = { Text(x.label) }, onClick = { vm.filter.value = f.copy(difficulty = x); levelMenu = false })
+                        }
+                    }
+                }
+                Column {
+                    FilterChip(f.equipment != null || f.bodyweightOnly, { equipMenu = true },
+                        { Text(if (f.bodyweightOnly) "Bodyweight" else f.equipment?.label ?: "Equipment") })
+                    DropdownMenu(equipMenu, { equipMenu = false }) {
+                        DropdownMenuItem(text = { Text("Any equipment") }, onClick = { vm.filter.value = f.copy(equipment = null, bodyweightOnly = false); equipMenu = false })
+                        DropdownMenuItem(text = { Text("Bodyweight only") }, onClick = { vm.filter.value = f.copy(equipment = null, bodyweightOnly = true); equipMenu = false })
+                        com.fittrack.domain.model.Equipment.entries.forEach { q ->
+                            DropdownMenuItem(text = { Text(q.label) }, onClick = { vm.filter.value = f.copy(equipment = q, bodyweightOnly = false); equipMenu = false })
                         }
                     }
                 }
@@ -239,6 +271,16 @@ fun ExerciseDetailScreen(id: String, onBack: () -> Unit, onOpen: (String) -> Uni
             if (p != null) {
                 val conflicts = ExerciseRules.conflicts(e, p)
                 if (conflicts.isNotEmpty()) Banner(conflicts.joinToString(" · "), Tone.WARNING, Icons.Filled.Warning)
+            }
+            val context = androidx.compose.ui.platform.LocalContext.current
+            OutlinedButton(onClick = {
+                // No licensed media ships with the app; a search shows current demos from many coaches.
+                val q = android.net.Uri.encode("${e.name} exercise proper form")
+                runCatching {
+                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/results?search_query=$q")))
+                }
+            }) {
+                Icon(Icons.Filled.PlayCircle, null); Spacer(Modifier.width(6.dp)); Text("Watch a demo (YouTube search)")
             }
             AppCard {
                 Text("How to", style = MaterialTheme.typography.titleSmall)

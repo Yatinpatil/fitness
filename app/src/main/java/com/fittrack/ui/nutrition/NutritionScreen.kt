@@ -19,7 +19,9 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -112,6 +114,7 @@ fun NutritionScreen(
     initialDate: LocalDate?,
     onBack: () -> Unit,
     onMeal: (id: String, date: LocalDate?, type: MealType?) -> Unit,
+    onPhoto: (LocalDate) -> Unit,
     onSettings: () -> Unit,
     onDescribe: (String) -> Unit,
 ) {
@@ -157,6 +160,11 @@ fun NutritionScreen(
                     title = if (s.date == today) "Today so far" else "Totals")
             }
             items(s.meals, key = { it.meal.id }) { m -> MealCard(m) { onMeal(m.meal.id, null, null) } }
+            item {
+                FilledTonalButton(onClick = { onPhoto(s.date) }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.PhotoCamera, null); Spacer(Modifier.width(8.dp)); Text("Snap a meal: estimate from a photo")
+                }
+            }
             item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(MealType.BREAKFAST, MealType.LUNCH, MealType.SNACK, MealType.DINNER).forEach { t ->

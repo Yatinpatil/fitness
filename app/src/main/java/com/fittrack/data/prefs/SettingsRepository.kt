@@ -64,11 +64,26 @@ data class AppSettings(
     /** Food logging (optional module). Off hides it everywhere; logged meals are kept. */
     val nutritionEnabled: Boolean = true,
 
+    /** Quick-add buttons for water. */
+    val waterContainers: List<WaterContainer> = WaterContainer.DEFAULTS,
+
+    /** Daily automatic backup to a file the user picked (any storage provider that allows it, e.g. Google Drive). */
+    val autoBackupUri: String? = null,
+    val autoBackupLastMs: Long? = null,
+    val autoBackupError: String? = null,
+
     val seedVersion: Int = 0,
     val foodSeedVersion: Int = 0,
     val lastAutoPlannedWeek: String? = null,
     val dismissedInsightKey: String? = null,
 )
+
+@Serializable
+data class WaterContainer(val name: String, val ml: Int) {
+    companion object {
+        val DEFAULTS = listOf(WaterContainer("Small glass", 150), WaterContainer("Glass", 250), WaterContainer("Bottle", 500))
+    }
+}
 
 private val Context.settingsStore by preferencesDataStore(name = "settings")
 

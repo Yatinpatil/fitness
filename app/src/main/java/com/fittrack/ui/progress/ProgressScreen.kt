@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material3.FilledTonalButton
@@ -92,7 +94,10 @@ class ProgressViewModel(c: AppContainer) : ViewModel() {
 private val shortFmt = DateTimeFormatter.ofPattern("d MMM")
 
 @Composable
-fun ProgressScreen(onReview: (String) -> Unit, onMetrics: () -> Unit, onExercise: (String) -> Unit) {
+fun ProgressScreen(
+    onReview: (String) -> Unit, onMetrics: () -> Unit, onExercise: (String) -> Unit,
+    onMonth: (String) -> Unit, onGoals: () -> Unit, onSleep: () -> Unit,
+) {
     val vm = appViewModel { ProgressViewModel(it) }
     val d by vm.state.collectAsState()
     val p = d.profile
@@ -120,6 +125,22 @@ fun ProgressScreen(onReview: (String) -> Unit, onMetrics: () -> Unit, onExercise
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton(onClick = { onReview("current") }) { Text("This week") }
                         OutlinedButton(onClick = { onReview("last") }) { Text("Last week") }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text("Monthly review", style = MaterialTheme.typography.titleSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { onMonth("current") }) { Text("This month") }
+                        OutlinedButton(onClick = { onMonth("last") }) { Text("Last month") }
+                    }
+                }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    FilledTonalButton(onClick = onGoals, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Filled.Flag, null); Text("  Goals")
+                    }
+                    FilledTonalButton(onClick = onSleep, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Filled.Bedtime, null); Text("  Sleep")
                     }
                 }
             }

@@ -33,6 +33,8 @@ import com.fittrack.data.db.WorkoutSessionEntity
 import com.fittrack.data.prefs.AppSettings
 import com.fittrack.data.prefs.SettingsRepository
 import com.fittrack.data.db.FoodItemEntity
+import com.fittrack.data.db.GoalEntity
+import com.fittrack.data.db.SleepLogEntity
 import com.fittrack.data.db.MealItemEntity
 import com.fittrack.data.db.MealLogEntity
 import com.fittrack.data.db.MealTemplateEntity
@@ -85,6 +87,9 @@ data class BackupFile(
     val meals: List<MealLogEntity> = emptyList(),
     val mealItems: List<MealItemEntity> = emptyList(),
     val mealTemplates: List<MealTemplateEntity> = emptyList(),
+    // Added in schema 4.
+    val sleepLogs: List<SleepLogEntity> = emptyList(),
+    val goals: List<GoalEntity> = emptyList(),
 ) {
     companion object { const val FORMAT = "fittrack-backup" }
 }
@@ -113,6 +118,7 @@ class BackupRepository(
         coachActions = coach.allActions(), coachUsage = coach.allUsage(),
         customFoods = food.customFoods(), favoriteFoodIds = food.favoriteFoodIds(),
         meals = food.allMeals(), mealItems = food.allItems(), mealTemplates = food.allTemplates(),
+        sleepLogs = db.sleepDao().all(), goals = db.goalDao().all(),
     )
 
     suspend fun exportJson(uri: Uri) = withContext(Dispatchers.IO) {
@@ -164,10 +170,18 @@ class BackupRepository(
             val mealIds = b.meals.map { it.id }.toSet()
             food.insertMealItems(b.mealItems.filter { it.mealId in mealIds })
             food.insertTemplates(b.mealTemplates)
+            db.sleepDao().insertAll(b.sleepLogs)
+            db.goalDao().insertAll(b.goals)
         }
-        // Keep this app's seed versions: the catalogs were just re-seeded above, whatever the backup says.
-        val seeded = settings.get()
-        settings.replace(b.settings.copy(seedVersion = seeded.seedVersion, foodSeedVersion = seeded.foodSeedVersion))
+        // Keep this phone's seed versions (the catalogs were just re-seeded) and its own auto-backup file, which the
+        // backup's phone may not be able to write to.
+        val here = settings.get()
+        settings.replace(
+            b.settings.copy(
+                seedVersion = here.seedVersion, foodSeedVersion = here.foodSeedVersion,
+                autoBackupUri = here.autoBackupUri, autoBackupLastMs = here.autoBackupLastMs, autoBackupError = here.autoBackupError,
+            ),
+        )
         "Restored ${b.sessions.size} workouts, ${b.activities.size} activities, ${b.meals.size} meals and ${b.metrics.size} measurements."
     }
 
@@ -201,6 +215,8 @@ class BackupRepository(
                 file("checkins.csv", listOf("date", "sleep_h", "sleep_quality", "energy", "stress", "soreness", "mood", "notes"),
                     b.checkIns.map { listOf(it.date, it.sleepHours, it.sleepQuality, it.energy, it.stress, it.soreness, it.mood, it.notes) })
                 file("water.csv", listOf("date", "time", "ml"), b.water.map { listOf(it.date, it.at, it.amountMl) })
+                file("sleep.csv", listOf("wake_date", "bedtime", "wake_time", "asleep_min", "quality", "source", "notes"),
+                    b.sleepLogs.sortedBy { it.date }.map { listOf(it.date, it.bedtime, it.wakeTime, it.durationMin, it.quality, it.source, it.notes) })
                 val habitNames = b.habits.associate { it.id to it.name }
                 file("habits.csv", listOf("date", "habit", "count"), b.habitLogs.map { listOf(it.date, habitNames[it.habitId], it.count) })
                 val mealsById = b.meals.associateBy { it.id }

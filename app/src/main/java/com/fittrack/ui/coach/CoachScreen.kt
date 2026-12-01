@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddComment
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Settings
@@ -188,7 +189,7 @@ private fun suggestions(task: CoachTask): List<String> = when (task) {
         "Walked 30 minutes after lunch", "Had 2 rotis, dal and bhindi for lunch", "Drank 500 ml of water", "Weighed 78.4 kg this morning",
     )
     CoachTask.PLAN_WORKOUT -> listOf("20-minute upper body", "Gentle mobility, 15 minutes", "Full body, 30 minutes")
-    CoachTask.EXPLAIN -> emptyList() // opened with the question already written
+    CoachTask.EXPLAIN, CoachTask.PHOTO_MEAL -> emptyList() // opened with the question already written
     CoachTask.ANSWER -> listOf(
         "Build me a 20-minute workout for today",
         "How did my last two weeks go?",
@@ -225,6 +226,10 @@ fun CoachScreen(
     val focus = LocalFocusManager.current
     val unit = s.profile?.unitSystem ?: UnitSystem.METRIC
     val ready = s.status?.ready == true
+    val voice = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+        val heard = r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!heard.isNullOrBlank()) input = (input.trimEnd() + " " + heard).trim()
+    }
 
     LaunchedEffect(Unit) {
         vm.events.collect { e ->
@@ -267,6 +272,17 @@ fun CoachScreen(
                         OutlinedTextField(
                             value = input, onValueChange = { input = it }, enabled = ready,
                             placeholder = { Text(placeholder(task)) }, maxLines = 4, modifier = Modifier.weight(1f),
+                            trailingIcon = {
+                                // Voice input (spec §12.4 "user speaks or types"): Android's own speech recogniser fills the box for review.
+                                IconButton(onClick = {
+                                    val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                                        .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                        .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, placeholder(task))
+                                    runCatching { voice.launch(intent) }.onFailure {
+                                        scope.launch { snack.showSnackbar("Voice input isn't available on this phone.") }
+                                    }
+                                }, enabled = ready) { Icon(Icons.Filled.Mic, "Speak") }
+                            },
                         )
                         IconButton(
                             // Drop the keyboard so the reply and its suggestion cards are visible.
@@ -351,7 +367,7 @@ private fun Intro(task: CoachTask, ready: Boolean, onPick: (String) -> Unit) {
                     CoachTask.PARSE_LOG -> "Tell me what you did or ate"
                     CoachTask.PLAN_WORKOUT -> "What should we build?"
                     CoachTask.EXPLAIN -> "Let's look at it together"
-                    CoachTask.ANSWER -> "Ask about your training"
+                    CoachTask.ANSWER, CoachTask.PHOTO_MEAL -> "Ask about your training"
                 },
                 style = MaterialTheme.typography.titleMedium,
             )

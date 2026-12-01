@@ -11,6 +11,8 @@ import com.fittrack.data.db.MetricEntryEntity
 import com.fittrack.data.db.PlannedWorkoutEntity
 import com.fittrack.data.db.ProfileEntity
 import com.fittrack.data.db.SetHistoryRow
+import com.fittrack.data.db.SleepLogEntity
+import com.fittrack.domain.sleep.SleepMath
 import com.fittrack.data.db.WorkoutSessionEntity
 import com.fittrack.domain.Units
 import com.fittrack.domain.model.Discomfort
@@ -66,6 +68,10 @@ data class CoachSnapshot(
     val foods: List<FoodItemEntity> = emptyList(),
     /** Last 7 days. */
     val meals: List<MealWithItems> = emptyList(),
+    /** Last 7 nights. */
+    val sleep: List<SleepLogEntity> = emptyList(),
+    /** Active goals, already described ("Weigh 72 kg by 1 Mar: 74.1 kg now · 2.1 kg to go"). */
+    val goals: List<String> = emptyList(),
 )
 
 object CoachContextFormatter {
@@ -128,12 +134,17 @@ object CoachContextFormatter {
         }
         if (foods != null) {
             appendLine()
-            appendLine("## Food list")
-            appendLine("Use these ids and units exactly in log_meal. Values are the app's estimates; the app prices meals itself.")
-            appendLine("id | name | units | estimate for one of the first unit")
-            foods.sortedWith(compareBy({ it.isCustom }, { it.category.ordinal }, { it.name })).forEach { f -> appendLine(foodRow(f)) }
+            append(foodList(foods, "Use these ids and units exactly in log_meal."))
         }
     }.trim()
+
+    /** The food table shared by the coach and photo estimates. */
+    fun foodList(foods: List<FoodItemEntity>, usage: String = "Use these ids and units exactly."): String = buildString {
+        appendLine("## Food list")
+        appendLine("$usage Values are the app's estimates; the app prices meals itself.")
+        appendLine("id | name | units | estimate for one of the first unit")
+        foods.sortedWith(compareBy({ it.isCustom }, { it.category.ordinal }, { it.name })).forEach { f -> appendLine(foodRow(f)) }
+    }
 
     private fun foodRow(f: FoodItemEntity): String {
         val base = NutritionMath.baseUnit(f)
@@ -264,6 +275,21 @@ object CoachContextFormatter {
             if (week.size > 1) append("; 7-day average ${Units.formatWeight(week.map { it.value }.average(), u)}")
             if (month.isNotEmpty()) append("; around ${Units.formatWeight(month.takeLast(3).map { it.value }.average(), u)} about a month ago")
             appendLine(".")
+            appendLine()
+        }
+
+        if (s.sleep.isNotEmpty()) {
+            appendLine("## Sleep log, last 7 nights")
+            SleepMath.nights(s.sleep).values.sortedBy { it.date }.forEach { n ->
+                appendLine("${n.date.format(dayFmt)}: ${SleepMath.label(n.durationMin)} asleep, " +
+                    "${n.bedtime.atZone(s.zone).toLocalTime()}–${n.wakeTime.atZone(s.zone).toLocalTime()}" + (n.quality?.let { ", quality $it/5" } ?: ""))
+            }
+            appendLine()
+        }
+
+        if (s.goals.isNotEmpty()) {
+            appendLine("## Their goals")
+            s.goals.forEach { appendLine("- $it") }
             appendLine()
         }
 

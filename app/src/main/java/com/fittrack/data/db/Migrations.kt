@@ -75,5 +75,28 @@ object Migrations {
         }
     }
 
-    val ALL = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+    /** v4: sleep log, goals with targets, meal photos, Health Connect active calories and hourly steps. */
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `daily_steps` ADD COLUMN `activeKcal` REAL")
+            db.execSQL("ALTER TABLE `daily_steps` ADD COLUMN `hourly` TEXT")
+            db.execSQL("ALTER TABLE `meal_log` ADD COLUMN `photoPath` TEXT")
+            db.execSQL("ALTER TABLE `meal_item` ADD COLUMN `photoConfidence` TEXT")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `sleep_log` (`id` TEXT NOT NULL, `date` TEXT NOT NULL, `bedtime` INTEGER NOT NULL, " +
+                    "`wakeTime` INTEGER NOT NULL, `durationMin` INTEGER NOT NULL, `quality` INTEGER, `source` TEXT NOT NULL, " +
+                    "`sourceRecordId` TEXT, `sourceApp` TEXT, `notes` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_sleep_log_date` ON `sleep_log` (`date`)")
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_sleep_log_sourceRecordId` ON `sleep_log` (`sourceRecordId`)")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `goal_target` (`id` TEXT NOT NULL, `type` TEXT NOT NULL, `targetValue` REAL NOT NULL, " +
+                    "`startValue` REAL, `exerciseId` TEXT, `startDate` TEXT NOT NULL, `targetDate` TEXT, `status` TEXT NOT NULL, " +
+                    "`achievedAt` INTEGER, `notes` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_goal_target_status` ON `goal_target` (`status`)")
+        }
+    }
+
+    val ALL = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
 }

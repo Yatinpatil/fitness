@@ -1,5 +1,6 @@
 package com.fittrack.domain.coach
 
+import com.fittrack.domain.nutrition.PhotoReply
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -12,11 +13,19 @@ interface FitnessCoachProvider {
     suspend fun generatePlan(context: CoachContext, history: List<CoachTurn>, request: String): CoachResult
     suspend fun explainInsight(context: CoachContext, history: List<CoachTurn>, insight: String): CoachResult
     suspend fun parseNaturalLog(context: CoachContext, history: List<CoachTurn>, text: String): CoachResult
+
+    /** Spec §6.9 later phase: estimate a meal from a photo. [foodList] lets the model pick catalog foods. */
+    suspend fun estimateMealFromPhoto(foodList: String, jpeg: ByteArray, mealLabel: String?, note: String): PhotoCall
 }
 
-/** What the person asked for. Changes the instructions, never the response shape. */
+sealed interface PhotoCall {
+    data class Ok(val reply: PhotoReply, val usage: CoachUsage) : PhotoCall
+    data class Failed(val failure: CoachResult.Failure) : PhotoCall
+}
+
+/** What the person asked for. Changes the instructions, never the response shape. PHOTO_MEAL is only used for usage records. */
 @Serializable
-enum class CoachTask { ANSWER, PLAN_WORKOUT, EXPLAIN, PARSE_LOG }
+enum class CoachTask { ANSWER, PLAN_WORKOUT, EXPLAIN, PARSE_LOG, PHOTO_MEAL }
 
 /** Who a stored chat message is from. NOTICE = an app message, e.g. an error or a limit. */
 @Serializable

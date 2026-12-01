@@ -44,6 +44,15 @@ object Routes {
     const val NUTRITION = "nutrition?date={date}"
     const val MEAL = "meal/{id}?date={date}&type={type}"
     const val NUTRITION_SETTINGS = "nutrition_settings"
+    const val PHOTO_MEAL = "photo_meal?date={date}&type={type}&attach={attach}"
+    const val SLEEP = "sleep"
+    const val MONTH = "month/{month}"
+    const val GOALS = "goals"
+
+    /** [attach] = add the estimate to the meal being edited instead of starting a new one. */
+    fun photoMeal(date: LocalDate? = null, type: MealType? = null, attach: Boolean = false) =
+        "photo_meal?date=${date ?: ""}&type=${type?.name ?: ""}&attach=$attach"
+    fun month(month: String = "current") = "month/$month"
 
     fun nutrition(date: LocalDate? = null) = "nutrition?date=${date ?: ""}"
 

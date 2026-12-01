@@ -169,6 +169,19 @@ enum class ReminderAction { SHOWN, DONE, SNOOZED, DISMISSED }
 @Serializable
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+/** What a goal measures. Units are canonical (kg, cm). */
+@Serializable
+enum class GoalType(val label: String, val higherIsBetter: Boolean) {
+    BODY_WEIGHT("Body weight", false),
+    WAIST("Waist", false),
+    WEEKLY_WORKOUTS("Workouts per week", true),
+    DAILY_STEPS("Average daily steps", true),
+    LIFT("Lift a weight", true),
+}
+
+@Serializable
+enum class GoalStatus { ACTIVE, ACHIEVED, ARCHIVED }
+
 @Serializable
 enum class MealType(val label: String) {
     BREAKFAST("Breakfast"),

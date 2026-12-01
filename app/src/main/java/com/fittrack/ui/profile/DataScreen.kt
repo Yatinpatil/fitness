@@ -51,7 +51,43 @@ class DataViewModel(private val c: AppContainer) : ViewModel() {
         messages.emit(msg)
     }
 
+    val settings = c.settings.settings
+
     fun exportJson(uri: android.net.Uri) = run { c.backup.exportJson(uri); "Backup saved" }
+
+    /** Keeps write access to the chosen file, saves a first backup there and schedules the daily one. */
+    fun enableAuto(uri: android.net.Uri) = run {
+        val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        try {
+            c.appContext.contentResolver.takePersistableUriPermission(uri, flags)
+        } catch (e: SecurityException) {
+            return@run "That location doesn't allow automatic backups. Pick a file on the phone, or in Google Drive or another cloud app."
+        }
+        c.backup.exportJson(uri)
+        c.settings.update { it.copy(autoBackupUri = uri.toString(), autoBackupLastMs = System.currentTimeMillis(), autoBackupError = null) }
+        com.fittrack.notifications.BackgroundWork.schedule(c.appContext, c.settings.get())
+        "Automatic backup is on. The first backup is saved."
+    }
+
+    fun disableAuto() = run {
+        val uri = c.settings.get().autoBackupUri
+        uri?.let {
+            runCatching {
+                c.appContext.contentResolver.releasePersistableUriPermission(android.net.Uri.parse(it),
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            }
+        }
+        c.settings.update { it.copy(autoBackupUri = null, autoBackupError = null) }
+        com.fittrack.notifications.BackgroundWork.schedule(c.appContext, c.settings.get())
+        "Automatic backup is off"
+    }
+
+    fun backupNow() = run {
+        val uri = c.settings.get().autoBackupUri ?: return@run "Automatic backup is off"
+        c.backup.exportJson(android.net.Uri.parse(uri))
+        c.settings.update { it.copy(autoBackupLastMs = System.currentTimeMillis(), autoBackupError = null) }
+        "Backed up"
+    }
     fun exportCsv(uri: android.net.Uri) = run { c.backup.exportCsvZip(uri); "CSV export saved" }
     fun import(uri: android.net.Uri, onDone: () -> Unit) = run {
         val m = c.backup.importJson(uri)
@@ -79,19 +115,21 @@ fun DataScreen(onBack: () -> Unit, onReset: () -> Unit) {
     val exportJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let(vm::exportJson) }
     val exportCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { it?.let(vm::exportCsv) }
     val importJson = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { pendingImport = it }
+    val autoPick = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let(vm::enableAuto) }
+    val s by vm.settings.collectAsState(initial = com.fittrack.data.prefs.AppSettings())
     LaunchedEffect(Unit) { vm.messages.collect { scope.launch { snack.showSnackbar(it) } } }
 
     AppScaffold("Data & backup", onBack = onBack, snackbarHost = { SnackbarHost(snack) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             AppCard {
                 Text("Full backup (JSON)", style = MaterialTheme.typography.titleMedium)
-                Muted("Everything: profile, settings, plans, workouts, activities, measurements, habits. Restore it on any phone.")
+                Muted("Everything: profile, settings, plans, workouts, activities, measurements, sleep, food, goals, habits and coach chats. Restore it on any phone.")
                 Spacer(Modifier.height(8.dp))
                 Button(enabled = !busy, onClick = { exportJson.launch("fittrack-backup-$stamp.json") }) { Text("Save backup") }
             }
             AppCard {
                 Text("Spreadsheet export (CSV)", style = MaterialTheme.typography.titleMedium)
-                Muted("A zip of CSV files (workouts, sets, activities, steps, measurements, check-ins, water, habits) for Excel or Sheets.")
+                Muted("A zip of CSV files (workouts, sets, activities, steps, measurements, check-ins, sleep, water, meals, habits) for Excel or Sheets.")
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(enabled = !busy, onClick = { exportCsv.launch("fittrack-export-$stamp.zip") }) { Text("Export CSV") }
             }
@@ -102,8 +140,27 @@ fun DataScreen(onBack: () -> Unit, onReset: () -> Unit) {
                 OutlinedButton(enabled = !busy, onClick = { importJson.launch(arrayOf("application/json", "application/octet-stream", "*/*")) }) { Text("Choose backup file") }
             }
             AppCard {
-                Text("Automatic backup", style = MaterialTheme.typography.titleMedium)
-                Muted("Android's built-in backup copies app data to your Google account (if device backup is on), so a new phone restores it automatically.")
+                Text("Automatic daily backup", style = MaterialTheme.typography.titleMedium)
+                val auto = s.autoBackupUri
+                if (auto == null) {
+                    Muted("Saves a full JSON backup once a day to a file you choose. Pick a location in Google Drive (or another cloud app) to keep a copy " +
+                        "off the phone.")
+                    Spacer(Modifier.height(8.dp))
+                    Button(enabled = !busy, onClick = { autoPick.launch("fittrack-auto-backup.json") }) { Text("Choose where to save") }
+                } else {
+                    Muted("On. Last backup: " + (s.autoBackupLastMs?.let {
+                        java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("d MMM HH:mm"))
+                    } ?: "not yet"), style = MaterialTheme.typography.bodySmall)
+                    s.autoBackupError?.let { Muted("Last attempt failed: $it", style = MaterialTheme.typography.bodySmall) }
+                    Spacer(Modifier.height(8.dp))
+                    androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(enabled = !busy, onClick = vm::backupNow) { Text("Back up now") }
+                        OutlinedButton(enabled = !busy, onClick = vm::disableAuto) { Text("Turn off") }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Muted("Meal photos aren't included in backups (they'd make the file very large). Android's built-in backup also copies app data to " +
+                    "your Google account when device backup is on.", style = MaterialTheme.typography.labelSmall)
             }
             AppCard {
                 Text("Delete everything", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)

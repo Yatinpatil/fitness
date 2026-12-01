@@ -41,7 +41,7 @@ Safety
 """.trim()
 
     fun taskNote(task: CoachTask): String? = when (task) {
-        CoachTask.ANSWER -> null
+        CoachTask.ANSWER, CoachTask.PHOTO_MEAL -> null
         CoachTask.PLAN_WORKOUT -> "They want a workout. Propose exactly one workout that fits the request, their equipment and the rest of their week."
         CoachTask.EXPLAIN -> "Explain this using their data: what stands out and why, in plain words. Then suggest up to three concrete improvements, as proposals where the app can apply them."
         CoachTask.PARSE_LOG -> "They're logging something they did or ate. Turn it into log proposals (log_activity, log_meal, log_water, log_weight) and reply with one short sentence confirming what you understood, or asking for the one missing detail."

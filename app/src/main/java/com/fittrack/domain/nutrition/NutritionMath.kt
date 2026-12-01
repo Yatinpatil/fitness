@@ -95,7 +95,8 @@ object NutritionMath {
     fun totalOf(items: List<MealItemEntity>): Nutrients = items.fold(Nutrients.ZERO) { acc, i -> acc + nutrientsOf(i) }
     fun totalOfDrafts(items: List<MealItemDraft>): Nutrients = items.fold(Nutrients.ZERO) { acc, i -> acc + nutrientsOf(i) }
 
-    fun toDraft(i: MealItemEntity) = MealItemDraft(i.foodId, i.name, i.quantity, i.unit, i.grams, i.kcal, i.proteinG, i.carbsG, i.fatG, i.fiberG)
+    fun toDraft(i: MealItemEntity) =
+        MealItemDraft(i.foodId, i.name, i.quantity, i.unit, i.grams, i.kcal, i.proteinG, i.carbsG, i.fatG, i.fiberG, i.photoConfidence)
 
     /** Usual clock time for a meal, used when logging for another day without a time. */
     fun typicalTime(type: MealType): LocalTime = when (type) {

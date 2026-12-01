@@ -8,6 +8,7 @@ import com.fittrack.data.db.HabitEntity
 import com.fittrack.data.db.HabitLogEntity
 import com.fittrack.data.db.MetricEntryEntity
 import com.fittrack.data.db.ReminderEventEntity
+import com.fittrack.data.db.SleepLogEntity
 import com.fittrack.data.db.WaterLogEntity
 import com.fittrack.data.db.WeeklyReviewEntity
 import com.fittrack.domain.model.ActivityType
@@ -81,6 +82,12 @@ class ActivityRepository(private val db: AppDatabase) {
         return w.id
     }
     suspend fun deleteWater(id: String) = db.waterDao().delete(id)
+
+    // ------------------------------------------------------------- sleep
+    fun sleep(start: LocalDate, end: LocalDate) = db.sleepDao().observeRange(start, end)
+    suspend fun sleepOnce(start: LocalDate, end: LocalDate) = db.sleepDao().getRange(start, end)
+    suspend fun saveSleep(s: SleepLogEntity) = db.sleepDao().upsert(s)
+    suspend fun deleteSleep(id: String) = db.sleepDao().delete(id)
 
     // ------------------------------------------------------------- habits
     val habits: Flow<List<HabitEntity>> = db.habitDao().observeActive()

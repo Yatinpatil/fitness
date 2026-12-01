@@ -96,6 +96,7 @@ class WeeklyReviewViewModel(private val c: AppContainer, private val week: Strin
             habitLogs = c.activity.habitLogsOnce(ws, end),
             history = c.workouts.allHistoryOnce(),
             meals = if (c.settings.get().nutritionEnabled) c.nutrition.mealsOnce(ws, end) else emptyList(),
+            sleep = c.activity.sleepOnce(ws, end),
         )
         val review = WeeklyReviewCalculator.calculate(data)
         val suggested = review.observations.mapNotNull { it.change }.filter { it != SuggestedChange.KEEP_PLAN && it != SuggestedChange.ADD_WALKS }.toSet()

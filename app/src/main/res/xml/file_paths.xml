@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The camera app writes meal photos here before the app copies them into its own storage. -->
+<paths>
+    <cache-path name="camera" path="camera/" />
+</paths>

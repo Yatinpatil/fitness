@@ -57,6 +57,10 @@ class HealthViewModel(private val c: AppContainer) : ViewModel() {
     val settings = c.settings.settings
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val permissions = c.health.permissions
+    val dataTypes = c.health.dataTypes
+    fun permissionFor(t: kotlin.reflect.KClass<out androidx.health.connect.client.records.Record>) = c.health.permissionFor(t)
+    val backgroundSupported = c.health.backgroundSupported()
+    val backgroundPermission = c.health.backgroundPermission
     val available = c.health.isAvailable()
     val needsUpdate = c.health.needsUpdate()
     val syncing = MutableStateFlow(false)
@@ -69,17 +73,21 @@ class HealthViewModel(private val c: AppContainer) : ViewModel() {
         granted.value = c.health.granted()
         if (result.isNotEmpty()) {
             c.settings.update { it.copy(healthConnectEnabled = true) }
+            com.fittrack.notifications.BackgroundWork.schedule(c.appContext, c.settings.get())
             sync()
         }
     }
 
-    fun setEnabled(v: Boolean) = viewModelScope.launch { c.settings.update { it.copy(healthConnectEnabled = v) } }
+    fun setEnabled(v: Boolean) = viewModelScope.launch {
+        c.settings.update { it.copy(healthConnectEnabled = v) }
+        com.fittrack.notifications.BackgroundWork.schedule(c.appContext, c.settings.get())
+    }
 
     fun sync() = viewModelScope.launch {
         syncing.value = true
         val r = c.health.sync(30)
         syncing.value = false
-        messages.emit(r.error ?: "Imported ${r.days} days of steps, ${r.activities} activities, ${r.weights} weigh-ins")
+        messages.emit(r.error ?: "Imported ${r.days} days of steps, ${r.activities} activities, ${r.nights} nights of sleep, ${r.weights} weigh-ins")
     }
 }
 
@@ -97,8 +105,9 @@ fun HealthConnectScreen(onBack: () -> Unit) {
 
     AppScaffold("Health Connect", onBack = onBack, snackbarHost = { SnackbarHost(snack) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Muted("Optional. FitTrack can read steps, distance, exercise sessions and weight recorded by your phone or watch. " +
-                "It never writes to Health Connect, and everything works without it.")
+            Muted("Optional. FitTrack can read steps, distance, exercise sessions, weight, sleep, resting heart rate and active calories " +
+                "recorded by your phone or watch. Most watches (Samsung, Fitbit, Garmin, Mi, Amazfit and others) share through Health Connect. " +
+                "FitTrack never writes to Health Connect, and everything works without it.")
             when {
                 vm.needsUpdate -> Banner("Health Connect needs an update from the Play Store.", Tone.WARNING) {
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.apps.healthdata")))
@@ -106,10 +115,18 @@ fun HealthConnectScreen(onBack: () -> Unit) {
                 !vm.available -> Banner("Health Connect isn't available on this device. Enter steps manually on the Activity tab.", Tone.INFO)
                 else -> {
                     AppCard {
-                        Text("Permissions: ${granted.size} of ${vm.permissions.size} granted", style = MaterialTheme.typography.titleMedium)
-                        listOf("Steps", "Distance", "Exercise sessions", "Weight").forEach { Muted("• $it", style = MaterialTheme.typography.bodySmall) }
+                        val missing = vm.permissions - granted
+                        Text("Permissions: ${vm.permissions.size - missing.size} of ${vm.permissions.size} granted", style = MaterialTheme.typography.titleMedium)
+                        vm.dataTypes.forEach { (label, type) ->
+                            val ok = vm.permissionFor(type) in granted
+                            Muted((if (ok) "✓ " else "• ") + label, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (vm.backgroundSupported) {
+                            Muted((if (vm.backgroundPermission in granted) "✓ " else "• ") + "Read in the background (for the hourly sync)",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
                         Spacer(Modifier.height(8.dp))
-                        if (granted.size < vm.permissions.size) Button(onClick = { launcher.launch(vm.permissions) }) {
+                        if (missing.isNotEmpty()) Button(onClick = { launcher.launch(vm.permissions) }) {
                             Text(if (granted.isEmpty()) "Connect" else "Grant remaining")
                         }
                     }
@@ -121,8 +138,13 @@ fun HealthConnectScreen(onBack: () -> Unit) {
                         Spacer(Modifier.height(8.dp))
                         OutlinedButton(onClick = vm::sync, enabled = !syncing) { Text(if (syncing) "Syncing…" else "Sync last 30 days") }
                         Spacer(Modifier.height(8.dp))
-                        Muted("Syncs automatically when you open the app. Duplicate records are skipped, and overlapping workouts are counted once in active minutes.",
-                            style = MaterialTheme.typography.labelSmall)
+                        Muted(
+                            (if (vm.backgroundSupported && vm.backgroundPermission in granted) "Syncs about every hour in the background and when you open the app. "
+                            else "Syncs when you open the app" + (if (vm.backgroundSupported) "; allow background reading to also sync hourly. " else ". ")) +
+                                "Duplicate records are skipped, and overlapping workouts are counted once in active minutes. " +
+                                "Active calories are your device's estimate.",
+                            style = MaterialTheme.typography.labelSmall,
+                        )
                     }
                     Muted("Imported data also stays in Health Connect. Removing it from FitTrack doesn't delete it there; manage that in Health Connect settings.",
                         style = MaterialTheme.typography.bodySmall)
@@ -156,6 +178,9 @@ private fun Rationale() {
     Text("• Steps and distance: to show daily movement and your step goal.")
     Text("• Exercise sessions: so walks, runs and rides recorded by your watch count toward active minutes.")
     Text("• Weight: to show your weight trend.")
+    Text("• Sleep: for your sleep log and the daily check-in.")
+    Text("• Resting heart rate: shown with your other measurements.")
+    Text("• Active calories: shown as your device's estimate on the Activity tab.")
     Text("Data is stored only on this device, is never sent anywhere, and nothing is written back to Health Connect. You can revoke access at any time.")
     Banner("You can use FitTrack fully without Health Connect.", Tone.INFO, Icons.Filled.Favorite)
 }
