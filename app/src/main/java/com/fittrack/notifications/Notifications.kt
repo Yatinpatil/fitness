@@ -18,9 +18,11 @@ object Notifications {
     const val CH_REMINDERS = "reminders"
     const val CH_REST = "rest_timer"
     const val CH_WORKOUT = "active_workout"
+    const val CH_STEPS = "step_counting"
 
     const val ID_ONGOING_WORKOUT = 1
     const val ID_REST_DONE = 2
+    const val ID_STEPS = 3
 
     const val EXTRA_ROUTE = "route"
 
@@ -41,6 +43,12 @@ object Notifications {
         nm.createNotificationChannel(
             NotificationChannel(CH_WORKOUT, "Workout in progress", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Shows the current workout and rest countdown"
+                setShowBadge(false)
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_STEPS, "Step counting", NotificationManager.IMPORTANCE_MIN).apply {
+                description = "Shown while FitTrack counts steps with the phone's sensor. You can hide this channel; counting continues."
                 setShowBadge(false)
             },
         )

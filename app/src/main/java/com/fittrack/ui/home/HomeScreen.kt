@@ -519,18 +519,22 @@ private fun DailyRingCard(s: HomeState, p: ProfileEntity, onOpen: () -> Unit, on
             }
         }
         Spacer(Modifier.height(10.dp))
+        val stepCounter = com.fittrack.ui.navigation.appContainer().phoneSteps
+        val hasStepSensor = remember { stepCounter.hasSensor() }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Muted(
                 when (s.steps?.source) {
                     DataSource.HEALTH_CONNECT -> "Steps from Health Connect" + (s.settings.lastHealthSyncEpochMs?.let {
                         " · updated " + Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm"))
                     } ?: "")
+                    DataSource.PHONE -> "Steps counted by this phone"
                     DataSource.MANUAL -> "Steps entered by you"
-                    else -> "Connect Health Connect in Profile, or enter steps yourself"
+                    else -> if (hasStepSensor) "Turn on step counting in Profile → Steps, or enter steps yourself"
+                    else "Connect Health Connect in Profile, or enter steps yourself"
                 },
                 style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f),
             )
-            if (s.steps?.source != DataSource.HEALTH_CONNECT) TextButton(onClick = onEnterSteps) { Text("Enter steps") }
+            if (s.steps?.source != DataSource.HEALTH_CONNECT && s.steps?.source != DataSource.PHONE) TextButton(onClick = onEnterSteps) { Text("Enter steps") }
         }
         val food = s.food
         if (s.settings.nutritionEnabled && food != null) {

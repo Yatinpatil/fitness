@@ -15,6 +15,7 @@ import com.fittrack.data.repo.PhotoStore
 import com.fittrack.data.repo.PlanRepository
 import com.fittrack.data.repo.ProfileRepository
 import com.fittrack.data.repo.WorkoutRepository
+import com.fittrack.data.steps.PhoneStepCounter
 import com.fittrack.notifications.BackgroundWork
 import com.fittrack.notifications.Notifications
 import com.fittrack.notifications.ReminderScheduler
@@ -41,6 +42,7 @@ class AppContainer(context: Context) {
     val reminders = ReminderScheduler(context, settings, profiles, activity)
     val restTimer = RestTimer(context)
     val coach = CoachRepository(db, settings, CoachKeyStore(context), profiles, catalog, plans, workouts, activity, nutrition, reminders, appScope)
+    val phoneSteps = PhoneStepCounter(context, db, settings)
 }
 
 class FitTrackApp : Application() {

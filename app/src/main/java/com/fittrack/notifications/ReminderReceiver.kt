@@ -158,7 +158,11 @@ class BootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         val container = (context.applicationContext as FitTrackApp).container
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            try { container.reminders.rescheduleAll() } catch (_: Exception) {} finally { pending.finish() }
+            try {
+                runCatching { container.reminders.rescheduleAll() }
+                // After a restart or an app update, resume step counting (Android allows starting it from these broadcasts).
+                runCatching { container.phoneSteps.ensureRunning() }
+            } finally { pending.finish() }
         }
     }
 }

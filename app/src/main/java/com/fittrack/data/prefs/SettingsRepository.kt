@@ -79,6 +79,9 @@ data class AppSettings(
     /** Model, base URL and optional prices for each non-Anthropic provider, by provider id. */
     val coachEndpoints: Map<String, LlmEndpoint> = emptyMap(),
 
+    /** Count steps with the phone's own step sensor (foreground service with a quiet notification). */
+    val phoneStepsEnabled: Boolean = false,
+
     /** Food logging (optional module). Off hides it everywhere; logged meals are kept. */
     val nutritionEnabled: Boolean = true,
 

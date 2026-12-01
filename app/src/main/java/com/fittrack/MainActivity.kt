@@ -24,6 +24,7 @@ import com.fittrack.ui.navigation.Routes
 import com.fittrack.ui.theme.FitTrackTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     /** Routes requested by notification taps; consumed by the nav host. */
@@ -65,6 +66,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // The app is in the foreground here, which Android requires to start the step-counting service.
+        val container = (application as FitTrackApp).container
+        container.appScope.launch { runCatching { container.phoneSteps.ensureRunning() } }
     }
 
     override fun onNewIntent(intent: Intent) {

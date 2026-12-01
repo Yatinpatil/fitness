@@ -29,8 +29,15 @@ import kotlin.math.roundToInt
 
 object ActivityMath {
     /** Prefer sensor (Health Connect) steps for a day, fall back to manual entry. */
+    /**
+     * One steps row per day. Counted steps (this phone's sensor or Health Connect) win over a manual entry; when both
+     * are counted, the higher one is used, since each misses steps the other catches (e.g. a watch while the phone
+     * sits on the desk).
+     */
     fun resolvedSteps(rows: List<DailyStepsEntity>): Map<LocalDate, DailyStepsEntity> =
-        rows.groupBy { it.date }.mapValues { (_, r) -> r.firstOrNull { it.source == DataSource.HEALTH_CONNECT } ?: r.first() }
+        rows.groupBy { it.date }.mapValues { (_, r) ->
+            r.filter { it.source == DataSource.HEALTH_CONNECT || it.source == DataSource.PHONE }.maxByOrNull { it.steps } ?: r.first()
+        }
 
     /**
      * Active minutes per day as the union of workout and activity intervals, so a watch-recorded session

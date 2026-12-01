@@ -306,6 +306,12 @@ interface StepsDao {
 
     @Query("DELETE FROM daily_steps WHERE date = :date AND source = :source")
     suspend fun delete(date: LocalDate, source: DataSource)
+
+    @Query("SELECT * FROM daily_steps WHERE date = :date AND source = :source")
+    suspend fun get(date: LocalDate, source: DataSource): DailyStepsEntity?
+
+    @Query("SELECT * FROM daily_steps WHERE date = :date AND source = :source")
+    fun observe(date: LocalDate, source: DataSource): Flow<DailyStepsEntity?>
 }
 
 @Dao

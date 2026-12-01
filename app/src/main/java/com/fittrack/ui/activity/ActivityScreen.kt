@@ -171,6 +171,11 @@ fun ActivityScreen(
     val p = s.profile ?: return
     val today = LocalDate.now()
     val resolved = ActivityMath.resolvedSteps(s.steps)[today]
+    val container = com.fittrack.ui.navigation.appContainer()
+    val phoneSensor = remember { container.phoneSteps.hasSensor() }
+    val enablePhoneSteps = rememberPhoneStepsEnabler { msg ->
+        scope.launch { snack.showSnackbar(msg ?: "Counting steps with this phone. A quiet notification shows today's count.") }
+    }
 
     AppScaffold(
         title = "Activity",
@@ -208,7 +213,8 @@ fun ActivityScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Muted(
                             when (resolved?.source) {
-                                DataSource.HEALTH_CONNECT -> "Today from Health Connect (sensor)"
+                                DataSource.HEALTH_CONNECT -> "Today from Health Connect"
+                                DataSource.PHONE -> "Today counted by this phone"
                                 DataSource.MANUAL -> "Today entered by you"
                                 else -> "No steps logged today"
                             }, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f),
@@ -216,6 +222,10 @@ fun ActivityScreen(
                         TextButton(onClick = { stepsOpen = true }) {
                             Text(if (s.steps.any { it.date == today && it.source == DataSource.MANUAL }) "Edit manual" else "Enter manually")
                         }
+                    }
+                    if (!s.settings.phoneStepsEnabled && phoneSensor) {
+                        com.fittrack.ui.components.BigButton("Count steps with this phone", { enablePhoneSteps() },
+                            icon = Icons.AutoMirrored.Filled.DirectionsWalk, secondary = true, modifier = Modifier.padding(top = 6.dp))
                     }
                 }
             }

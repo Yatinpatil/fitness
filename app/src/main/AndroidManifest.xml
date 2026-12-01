@@ -1,11 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Only the optional AI coach goes online (Anthropic API or the proxy set in coach settings). -->
+    <!-- Only the optional AI coach goes online (the AI provider picked in coach settings). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Step counting with the phone's own sensor (optional; asked for when turned on) -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
+    <uses-feature android:name="android.hardware.sensor.stepcounter" android:required="false" />
     <!-- Exact alarm only for the workout rest timer. USE_EXACT_ALARM is auto-granted (sideloaded personal app). -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission
@@ -79,6 +84,12 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- Keeps the step counter registered while you carry the phone; shows a quiet notification with today's steps. -->
+        <service
+            android:name=".data.steps.StepCounterService"
+            android:exported="false"
+            android:foregroundServiceType="health" />
 
         <receiver
             android:name=".notifications.ReminderReceiver"

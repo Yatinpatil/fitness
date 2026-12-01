@@ -158,6 +158,9 @@ fun ProfileScreen(
                 NavRow(Icons.Filled.Restaurant, "Food", if (s.nutritionEnabled) "Targets, saved meals, your own foods" else "Off", chart.amber, onNutrition)
                 NavRow(Icons.Filled.AutoAwesome, "AI coach", if (s.coachEnabled) "API key, model, spending limits" else "Off", chart.violet, onCoach)
             }
+            SettingsGroup("Steps") {
+                com.fittrack.ui.activity.PhoneStepsSetting(s.phoneStepsEnabled, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            }
             SettingsGroup("Data & safety") {
                 NavRow(Icons.Filled.Save, "Data & backup", "Export, import, auto-backup, reset", chart.blue, onData)
                 NavRow(Icons.Filled.Shield, "Safety", "When to stop and get help", cs.error, onSafety)
